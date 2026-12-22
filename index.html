@@ -696,6 +696,239 @@
         });
 
         // ============================================================
+        // 5. ÁRBOL DE LUGARES (ORDEN EXACTO DEL KMZ, SELECCIÓN Y BORRADO)
+        // ============================================================
+        function findFeaturePath(nodes, featureId, ancestors = []) {
+            for (const node of nodes) {
+                const path = [...ancestors, node];
+                const f = (node.features || []).find(item => item.id === featureId);
+                if (f) return { feature: f, parent: node, ancestors: path };
+                if (node.children && node.children.length) {
+                    const found = findFeaturePath(node.children, featureId, path);
+                    if (found) return found;
+                }
+            }
+            return null;
+        }
+
+        function selectAndRevealFeature(featureId, shouldScroll = true) {
+            const found = findFeaturePath(rootNodes, featureId);
+            if (!found) return;
+            found.ancestors.forEach(a => { a.expanded = true; });
+            selectedTarget = { type: 'folder', node: found.parent };
+            renderPlacesTree();
+            if (shouldScroll) {
+                const row = document.querySelector(`[data-folder-id="${found.parent.id}"]`);
+                if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            }
+        }
+
+        function removeFeatureLayer(f) {
+            if (f && f.layer && map.hasLayer(f.layer)) {
+                map.removeLayer(f.layer);
+            }
+        }
+
+        function removeFolderLayers(node) {
+            (node.features || []).forEach(removeFeatureLayer);
+            (node.children || []).forEach(removeFolderLayers);
+        }
+
+        function deleteFeature(parentNode, featureId) {
+            const idx = (parentNode.features || []).findIndex(f => f.id === featureId);
+            if (idx === -1) return;
+            removeFeatureLayer(parentNode.features[idx]);
+            parentNode.features.splice(idx, 1);
+            rootNodes.forEach(syncParentCheckStates);
+            renderPlacesTree();
+            showToast('Objeto eliminado');
+        }
+
+        function deleteFolderNode(folderId, nodes = rootNodes) {
+            const idx = nodes.findIndex(n => n.id === folderId);
+            if (idx !== -1) {
+                removeFolderLayers(nodes[idx]);
+                nodes.splice(idx, 1);
+                if (selectedTarget && selectedTarget.node && selectedTarget.node.id === folderId) {
+                    selectedTarget = null;
+                }
+                rootNodes.forEach(syncParentCheckStates);
+                renderPlacesTree();
+                showToast('Carpeta eliminada');
+                return true;
+            }
+            for (const n of nodes) {
+                if (n.children && deleteFolderNode(folderId, n.children)) return true;
+            }
+            return false;
+        }
+
+        function renderTreeNode(node, container, depth = 0) {
+            const wrapper = document.createElement('div');
+
+            const row = document.createElement('div');
+            const isSelected = selectedTarget && selectedTarget.type === 'folder' && selectedTarget.node && selectedTarget.node.id === node.id;
+            row.className = `tree-row group flex items-center gap-1 px-1.5 py-1 rounded cursor-pointer ${isSelected ? 'selected' : ''}`;
+            row.style.paddingLeft = `${depth * 12 + 4}px`;
+            row.dataset.folderId = node.id;
+
+            // Botón expandir/colapsar
+            const toggleBtn = document.createElement('button');
+            toggleBtn.className = 'w-4 h-4 flex items-center justify-center text-slate-400 hover:text-white shrink-0 text-[10px]';
+            const hasChildren = (node.children && node.children.length > 0) || (node.features && node.features.length > 0);
+            toggleBtn.textContent = hasChildren ? (node.expanded ? '▾' : '▸') : '';
+            toggleBtn.onclick = (e) => {
+                e.stopPropagation();
+                if (!hasChildren) return;
+                node.expanded = !node.expanded;
+                renderPlacesTree();
+            };
+
+            // Checkbox carpeta
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'custom-checkbox';
+            cb.checked = !!node.checked;
+            cb.indeterminate = !!node.indeterminate;
+            cb.onclick = (e) => {
+                e.stopPropagation();
+                setNodeVisibility(node, cb.checked);
+                rootNodes.forEach(syncParentCheckStates);
+                renderPlacesTree();
+            };
+
+            // Nombre carpeta
+            const label = document.createElement('span');
+            label.className = 'flex-1 truncate text-slate-200 font-medium';
+            label.textContent = node.name || 'Carpeta';
+
+            // Botón eliminar rápido
+            const delBtn = document.createElement('button');
+            delBtn.className = 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 px-1 text-xs leading-none shrink-0';
+            delBtn.title = 'Eliminar carpeta';
+            delBtn.textContent = '×';
+            delBtn.onclick = (e) => {
+                e.stopPropagation();
+                deleteFolderNode(node.id);
+            };
+
+            row.onclick = () => {
+                selectedTarget = { type: 'folder', node };
+                if (hasChildren) node.expanded = !node.expanded;
+                renderPlacesTree();
+            };
+
+            row.append(toggleBtn, cb, label, delBtn);
+            wrapper.appendChild(row);
+
+            // Hijos ordenados según el índice original del KMZ
+            if (node.expanded && hasChildren) {
+                const entries = [];
+                (node.children || []).forEach(c => entries.push({ type: 'folder', order: c.order ?? 0, data: c }));
+                (node.features || []).forEach(f => entries.push({ type: 'feature', order: f.order ?? 0, data: f }));
+                entries.sort((a, b) => a.order - b.order);
+
+                const shown = node._showAll ? entries : entries.slice(0, MAX_ITEMS_PER_FOLDER);
+                shown.forEach(entry => {
+                    if (entry.type === 'folder') {
+                        renderTreeNode(entry.data, wrapper, depth + 1);
+                    } else {
+                        const f = entry.data;
+                        const fRow = document.createElement('div');
+                        fRow.className = 'tree-row group flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer';
+                        fRow.style.paddingLeft = `${(depth + 1) * 12 + 18}px`;
+
+                        const fCb = document.createElement('input');
+                        fCb.type = 'checkbox';
+                        fCb.className = 'custom-checkbox';
+                        fCb.checked = !!f.checked;
+                        fCb.onclick = (e) => {
+                            e.stopPropagation();
+                            f.checked = fCb.checked;
+                            const layer = ensureFeatureLayer(f);
+                            if (f.checked) {
+                                if (layer && !map.hasLayer(layer)) layer.addTo(map);
+                            } else if (layer && map.hasLayer(layer)) {
+                                map.removeLayer(layer);
+                            }
+                            rootNodes.forEach(syncParentCheckStates);
+                            renderPlacesTree();
+                        };
+
+                        const dot = document.createElement('span');
+                        dot.className = 'w-2 h-2 rounded-full shrink-0 border border-black/40';
+                        dot.style.background = f.color || '#3b82f6';
+
+                        const fName = document.createElement('span');
+                        fName.className = 'flex-1 truncate text-slate-300 text-[11px]';
+                        fName.textContent = f.name || 'Sin nombre';
+
+                        const fDel = document.createElement('button');
+                        fDel.className = 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 px-1 text-xs leading-none shrink-0';
+                        fDel.title = 'Eliminar objeto';
+                        fDel.textContent = '×';
+                        fDel.onclick = (e) => {
+                            e.stopPropagation();
+                            deleteFeature(node, f.id);
+                        };
+
+                        fRow.onclick = () => {
+                            const layer = ensureFeatureLayer(f);
+                            if (!f.checked) {
+                                f.checked = true;
+                                if (layer && !map.hasLayer(layer)) layer.addTo(map);
+                                rootNodes.forEach(syncParentCheckStates);
+                            }
+                            selectedTarget = { type: 'folder', node };
+                            renderPlacesTree();
+                            if (layer && layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 18 });
+                            else if (layer && layer.getLatLng) map.setView(layer.getLatLng(), 17);
+                            if (window.innerWidth < 768) toggleMobileSidebar(false);
+                        };
+
+                        fRow.append(fCb, dot, fName, fDel);
+                        wrapper.appendChild(fRow);
+                    }
+                });
+
+                if (entries.length > shown.length) {
+                    const moreBtn = document.createElement('button');
+                    moreBtn.className = 'text-[10px] text-blue-400 hover:text-blue-300 py-0.5';
+                    moreBtn.style.paddingLeft = `${(depth + 1) * 12 + 22}px`;
+                    moreBtn.textContent = `Mostrar todos (${entries.length - shown.length} más)...`;
+                    moreBtn.onclick = () => {
+                        node._showAll = true;
+                        renderPlacesTree();
+                    };
+                    wrapper.appendChild(moreBtn);
+                }
+            }
+
+            container.appendChild(wrapper);
+        }
+
+        function renderPlacesTree() {
+            const container = document.getElementById('places-tree');
+            if (!container) return;
+            container.innerHTML = '';
+            if (!rootNodes.length) {
+                container.innerHTML = '<div class="text-slate-500 text-center py-6 px-2 text-[11px]">No hay archivos cargados aún.</div>';
+            } else {
+                rootNodes.forEach(n => renderTreeNode(n, container, 0));
+            }
+            updateStatusCount();
+        }
+
+        document.getElementById('btn-toggle-all-on')?.addEventListener('click', () => {
+            rootNodes.forEach(n => setNodeVisibility(n, true));
+            renderPlacesTree();
+        });
+        document.getElementById('btn-toggle-all-off')?.addEventListener('click', () => {
+            rootNodes.forEach(n => setNodeVisibility(n, false));
+            renderPlacesTree();
+        });
+
+        // ============================================================
         // 9. BUSCADORES SEPARADOS (COORDENADAS Y KMZ)
         // ============================================================
         function goToCoordinates() {
