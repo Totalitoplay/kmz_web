@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>EarthWeb Pro — Visor y Editor KMZ/KML Ciudad Juárez</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -84,28 +84,28 @@
         }
         .context-menu button:hover { background: #2563eb; color: #fff; }
         .context-menu hr { border-color: #334155; margin: 3px 0; }
+        /* Soporte para notch / Dynamic Island en iPhone */
+        header.safe-top {
+            padding-top: env(safe-area-inset-top, 0px);
+            min-height: calc(3rem + env(safe-area-inset-top, 0px));
+            height: auto;
+        }
+        aside.safe-sidebar {
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
     </style>
 </head>
-<body class="flex flex-col h-screen w-screen overflow-hidden">
+<body class="flex flex-col h-[100dvh] w-screen overflow-hidden">
 
     <!-- BARRA SUPERIOR -->
-    <header class="h-12 bg-slate-900 border-b border-slate-700 px-3 flex items-center justify-between gap-2 shrink-0 z-20">
-        <div class="flex items-center gap-2 min-w-0">
-            <!-- Botón menú móvil para abrir/cerrar panel Lugares -->
-            <button id="btn-mobile-sidebar" class="md:hidden bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs px-2.5 py-1.5 rounded-md shrink-0">
-                ☰ Lugares
-            </button>
-            <div class="w-7 h-7 rounded-md bg-blue-600 flex items-center justify-center shadow text-white font-bold text-sm shrink-0">E</div>
-            <div class="truncate">
-                <span class="font-semibold text-sm text-slate-100">EarthWeb Pro</span>
-                <span class="text-xs text-slate-400 hidden sm:inline"> — Ciudad Juárez</span>
-            </div>
+    <header class="safe-top bg-slate-900 border-b border-slate-700 px-2.5 flex items-center justify-between gap-2 shrink-0 z-20 overflow-hidden">
             <span class="hidden md:inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
                 Carga apagada (Rápida)
             </span>
         </div>
 
-        <div class="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5">
+        <div class="flex items-center gap-1.5 flex-1 min-w-0 justify-start md:justify-end overflow-x-auto whitespace-nowrap py-1 touch-pan-x" style="-webkit-overflow-scrolling: touch;">
             <!-- Subir KMZ / KML -->
             <label class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-2.5 py-1.5 rounded-md flex items-center gap-1.5 transition shrink-0">
                 <span class="hidden sm:inline">Importar KMZ/KML</span>
@@ -139,7 +139,7 @@
         <div id="mobile-backdrop" class="hidden fixed inset-0 bg-black/50 z-30 md:hidden"></div>
 
         <!-- PANEL LATERAL IZQUIERDO (DRAWER EN MÓVIL) -->
-        <aside id="sidebar" class="fixed md:static inset-y-0 left-0 w-80 max-w-[85vw] bg-slate-900 border-r border-slate-700 flex flex-col shrink-0 z-40 transform -translate-x-full md:translate-x-0 transition-transform duration-200 ease-in-out shadow-2xl md:shadow-none">
+        <aside id="sidebar" class="safe-sidebar fixed md:static inset-y-0 left-0 w-80 max-w-[85vw] bg-slate-900 border-r border-slate-700 flex flex-col shrink-0 z-40 transform -translate-x-full md:translate-x-0 transition-transform duration-200 ease-in-out shadow-2xl md:shadow-none">
             <!-- BUSCADOR DE COORDENADAS -->
             <div class="p-2.5 border-b border-slate-700">
                 <div class="flex items-center justify-between mb-1.5">
