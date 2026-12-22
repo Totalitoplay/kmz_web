@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EarthWeb Pro — Visor y Editor KMZ/KML Ciudad Juárez</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- JSZip para descomprimir y exportar archivos .KMZ reales -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; font-family: 'Inter', system-ui, sans-serif; }
+        html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1e293b; color: #f8fafc; }
+        #map { width: 100%; height: 100%; z-index: 1; background: #0f172a; }
+        .custom-checkbox {
+            appearance: none;
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border: 1px solid #64748b;
+            border-radius: 3px;
+            background: #0f172a;
+            cursor: pointer;
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .custom-checkbox:checked {
+            background: #2563eb;
+            border-color: #3b82f6;
+        }
+        .custom-checkbox:checked::after {
+            content: '';
+            width: 8px;
+            height: 4px;
+            border-left: 2px solid #ffffff;
+            border-bottom: 2px solid #ffffff;
+            transform: rotate(-45deg) translate(0px, -1px);
+        }
+        .custom-checkbox:indeterminate {
+            background: #334155;
+            border-color: #3b82f6;
+        }
+        .custom-checkbox:indeterminate::after {
+            content: '';
+            width: 8px;
+            height: 2px;
+            background: #60a5fa;
+        }
+        /* Scrollbars discretos */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        .tree-row { user-select: none; }
+        .tree-row:hover { background: rgba(51, 65, 85, 0.55); }
+        .tree-row.selected { background: rgba(37, 99, 235, 0.35); border: 1px solid rgba(59, 130, 246, 0.5); }
+        .context-menu {
+            position: fixed;
+            z-index: 9999;
+            min-width: 190px;
+            background: #1e293b;
+            border: 1px solid #475569;
+            border-radius: 6px;
+            box-shadow: 0 12px 28px rgba(0,0,0,0.55);
+            padding: 4px 0;
+            font-size: 12px;
+        }
+        .context-menu button {
+            width: 100%;
+            text-align: left;
+            padding: 6px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: #e2e8f0;
+        }
+        .context-menu button:hover { background: #2563eb; color: #fff; }
+        .context-menu hr { border-color: #334155; margin: 3px 0; }
+    </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden">
+
+    <!-- BARRA SUPERIOR -->
+    <header class="h-12 bg-slate-900 border-b border-slate-700 px-3 flex items-center justify-between gap-2 shrink-0 z-20">
+        <div class="flex items-center gap-2 min-w-0">
+            <div class="w-7 h-7 rounded-md bg-blue-600 flex items-center justify-center shadow text-white font-bold text-sm shrink-0">E</div>
+            <div class="truncate">
+                <span class="font-semibold text-sm text-slate-100">EarthWeb Pro</span>
+                <span class="text-xs text-slate-400 hidden sm:inline"> — Ciudad Juárez</span>
+            </div>
+            <span class="hidden md:inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                Carga apagada (Rápida)
+            </span>
+        </div>
+
+        <div class="flex items-center gap-1.5 flex-wrap">
+            <!-- Subir KMZ / KML -->
+            <label class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-2.5 py-1.5 rounded-md flex items-center gap-1.5 transition">
+                <span>Importar KMZ/KML</span>
+                <input id="file-input" type="file" accept=".kmz,.kml" multiple class="hidden" />
+            </label>
+
+            <!-- Herramientas rápidas -->
+            <button id="btn-add-point" title="Añadir Marca de posición" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition">+ Marca</button>
+            <button id="btn-add-line" title="Dibujar Ruta" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition">+ Ruta</button>
+            <button id="btn-measure" title="Medir distancia" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition">Regla</button>
+
+            <!-- Selector de capa base -->
+            <select id="basemap-select" class="bg-slate-800 border border-slate-600 text-slate-200 text-xs rounded-md px-2 py-1.5 outline-none">
+                <option value="satellite">Satelital</option>
+                <option value="streets">Calles</option>
+                <option value="dark">Oscuro</option>
+            </select>
+
+            <!-- Exportar KML visible -->
+            <button id="btn-export-kml" class="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium px-2.5 py-1.5 rounded-md transition">Exportar KML</button>
+        </div>
+    </header>
+
+    <!-- CONTENEDOR PRINCIPAL -->
+    <div class="flex flex-1 min-h-0 overflow-hidden">
+        <!-- PANEL LATERAL IZQUIERDO -->
+        <aside class="w-80 bg-slate-900 border-r border-slate-700 flex flex-col shrink-0 z-10">
+            <!-- BUSCADOR DE COORDENADAS -->
+            <div class="p-2.5 border-b border-slate-700">
+                <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Ir a coordenadas</div>
+                <div class="flex gap-1">
+                    <input id="coord-input" type="text" placeholder="31.635204, -106.378891" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 outline-none focus:border-blue-500" />
+                    <button id="btn-coord-go" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-2.5 py-1 rounded">Ir</button>
+                    <button id="btn-coord-clear" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-2 py-1 rounded" title="Limpiar">×</button>
+                </div>
+            </div>
+
+            <!-- PANEL LUGARES -->
+            <div class="flex items-center justify-between px-2.5 py-2 border-b border-slate-700 bg-slate-800/40">
+                <span class="text-[11px] font-semibold text-slate-300 uppercase tracking-wider">Lugares</span>
+                <div class="flex items-center gap-1">
+                    <button id="btn-toggle-all-on" class="text-[10px] bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/40 px-1.5 py-0.5 rounded">Todo ON</button>
+                    <button id="btn-toggle-all-off" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 border border-slate-500/40 px-1.5 py-0.5 rounded">OFF</button>
+                </div>
+            </div>
+
+            <!-- BUSCADOR DEL KMZ -->
+            <div class="p-2 border-b border-slate-700 bg-slate-900/80">
+                <div class="flex gap-1">
+                    <input id="search-input" type="text" placeholder="Buscar carpeta u objeto en KMZ..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 outline-none focus:border-blue-500" />
+                    <button id="btn-search" class="bg-slate-700 hover:bg-slate-600 text-white text-xs px-2 py-1 rounded">Buscar</button>
+                    <button id="btn-search-clear" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-2 py-1 rounded" title="Limpiar">×</button>
+                </div>
+                <div id="search-results" class="mt-1.5 max-h-28 overflow-y-auto hidden space-y-0.5 text-xs"></div>
+            </div>
+
+            <!-- AVISO -->
+            <div class="px-2.5 py-1.5 bg-slate-950/60 border-b border-slate-800 text-[10px] text-slate-400">
+                Los archivos cargan apagados por defecto. Marca las casillas para ver solo lo que necesites o haz <b class="text-slate-300">clic derecho</b> para editar.
+            </div>
+
+            <!-- ÁRBOL DE LUGARES -->
+            <div id="places-tree" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-xs"></div>
+
+            <!-- BARRA DE ESTADO INFERIOR -->
+            <div class="px-2.5 py-1.5 border-t border-slate-700 bg-slate-950 text-[10px] text-slate-400 flex items-center justify-between">
+                <span id="status-coords">31.635204, -106.378891</span>
+                <span id="status-count">0 visibles</span>
+            </div>
+        </aside>
+
+        <!-- CONTENEDOR DEL MAPA -->
+        <main class="flex-1 relative min-w-0">
+            <div id="map"></div>
+
+            <!-- OVERLAY DE ARRASTRAR Y SOLTAR -->
+            <div id="drop-overlay" class="hidden absolute inset-0 bg-blue-900/50 backdrop-blur-sm border-4 border-dashed border-blue-400 z-50 flex items-center justify-center">
+                <div class="bg-slate-900/90 px-6 py-4 rounded-xl text-center border border-blue-400 shadow-2xl">
+                    <p class="text-sm font-semibold text-white">Suelta tus archivos .KMZ o .KML aquí</p>
+                    <p class="text-xs text-slate-300 mt-1">Se cargarán apagados por defecto para mayor fluidez</p>
+                </div>
+            </div>
+
+            <!-- BANNER MODO ACTIVO (DIBUJO / REGLA) -->
+            <div id="mode-banner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[1000] bg-slate-900/95 border border-blue-500 text-slate-100 text-xs px-3 py-1.5 rounded-full shadow-lg flex items-center gap-2">
+                <span id="mode-banner-text">Modo activo</span>
+                <button id="btn-mode-finish" class="hidden bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-0.5 rounded-full text-[11px]">Finalizar</button>
+                <button id="btn-mode-cancel" class="bg-slate-700 hover:bg-slate-600 text-white px-2 py-0.5 rounded-full text-[11px]">Cancelar</button>
+            </div>
+
+            <!-- TOAST -->
+            <div id="toast" class="hidden absolute bottom-4 right-4 z-[1000] bg-slate-900/95 border border-slate-600 text-slate-100 text-xs px-3.5 py-2 rounded-lg shadow-xl transition"></div>
+        </main>
+    </div>
+
+    <!-- MENÚ CONTEXTUAL -->
+    <div id="context-menu" class="context-menu hidden"></div>
+
+    <!-- MODAL DE PROPIEDADES -->
+    <div id="prop-modal" class="hidden fixed inset-0 z-[10000] bg-black/60 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-600 rounded-lg w-full max-w-sm shadow-2xl overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-800 border-b border-slate-700 flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">Propiedades</h3>
+                <button id="prop-close" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+            </div>
+            <div class="p-4 space-y-3 text-xs">
+                <div>
+                    <label class="block text-slate-400 mb-1">Nombre</label>
+                    <input id="prop-name" type="text" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100 outline-none focus:border-blue-500" />
+                </div>
+                <div id="prop-color-wrap">
+                    <label class="block text-slate-400 mb-1">Color</label>
+                    <div class="flex items-center gap-2">
+                        <input id="prop-color" type="color" class="w-10 h-7 bg-transparent border border-slate-700 rounded cursor-pointer" />
+                        <span id="prop-color-hex" class="text-slate-300 font-mono">#3b82f6</span>
+                    </div>
+                </div>
+                <div id="prop-desc-wrap">
+                    <label class="block text-slate-400 mb-1">Descripción</label>
+                    <textarea id="prop-desc" rows="3" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100 outline-none focus:border-blue-500"></textarea>
+                </div>
+            </div>
+            <div class="px-4 py-2.5 bg-slate-800 border-t border-slate-700 flex justify-end gap-2">
+                <button id="prop-cancel" class="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-xs text-slate-200">Cancelar</button>
+                <button id="prop-save" class="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-xs text-white font-medium">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. INICIALIZACIÓN DEL MAPA (BLOQUEADO A CIUDAD JUÁREZ)
+        // ============================================================
+        const JRZ_CENTER = [31.635204, -106.378891];
+        const JRZ_BOUNDS = L.latLngBounds([31.42, -106.72], [31.86, -106.10]);
+
+        const map = L.map('map', {
+            center: JRZ_CENTER,
+            zoom: 13,
+            minZoom: 11,
+            maxZoom: 20,
+            maxBounds: JRZ_BOUNDS,
+            maxBoundsViscosity: 0.9,
+            preferCanvas: true
+        });
+
+        const baseLayers = {
+            satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 20,
+                attribution: 'Esri'
+            }),
+            streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 20,
+                attribution: 'OSM'
+            }),
+            dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                maxZoom: 20,
+                attribution: 'Carto'
+            })
+        };
+        let currentBaseLayer = baseLayers.satellite.addTo(map);
+
+        document.getElementById('basemap-select').addEventListener('change', (e) => {
+            map.removeLayer(currentBaseLayer);
+            currentBaseLayer = baseLayers[e.target.value].addTo(map);
+        });
+
+        map.on('mousemove', (e) => {
+            document.getElementById('status-coords').textContent =
+                `${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}`;
+        });
+
+        // ============================================================
+        // 2. ESTADO GLOBAL Y UTILIDADES
+        // ============================================================
+        let rootNodes = [];
+        let idCounter = 1;
+        let selectedTarget = null; // { type: 'folder'|'feature', node/feature, parent }
+        let searchMarker = null;
+        let activeMode = null; // 'add-point' | 'add-line' | 'measure' | null
+        let tempPoints = [];
+        let tempLayer = null;
+        const MAX_ITEMS_PER_FOLDER = 200;
+
+        function nextId(prefix = 'n') {
+            return `${prefix}_${idCounter++}`;
+        }
+
+        function showToast(msg, duration = 2600) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toast._t);
+            toast._t = setTimeout(() => toast.classList.add('hidden'), duration);
+        }
+
+        function kmlColorToHex(kmlColor) {
+            if (!kmlColor || kmlColor.length < 6) return '#3b82f6';
+            const c = kmlColor.trim().replace('#', '');
+            if (c.length === 8) {
+                const bb = c.slice(2, 4);
+                const gg = c.slice(4, 6);
+                const rr = c.slice(6, 8);
+                return `#${rr}${gg}${bb}`;
+            }
+            if (c.length === 6) return `#${c}`;
+            return '#3b82f6';
+        }
+
+        function detectShapeFromHref(href) {
+            const h = (href || '').toLowerCase();
+            if (h.includes('triangle')) return 'triangle';
+            if (h.includes('square')) return 'square';
+            if (h.includes('diamond')) return 'diamond';
+            if (h.includes('star')) return 'star';
+            if (h.includes('donut') || h.includes('ring')) return 'donut';
+            if (h.includes('target')) return 'target';
+            if (h.includes('pushpin') || h.includes('paddle') || h.includes('pin')) return 'pin';
+            return 'circle';
+        }
+
+        function createPointMarker(latlng, color = '#3b82f6', label = '', shape = 'circle', scale = 1, featureId = null) {
+            const sz = Math.max(12, Math.round(16 * (scale || 1)));
+            const half = sz / 2;
+            let svg = '';
+            if (shape === 'triangle') {
+                svg = `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><polygon points="12,2 22,20 2,20" fill="${color}" stroke="#000" stroke-width="2"/></svg>`;
+            } else if (shape === 'square') {
+                svg = `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" fill="${color}" stroke="#000" stroke-width="2"/></svg>`;
+            } else if (shape === 'diamond') {
+                svg = `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><polygon points="12,2 22,12 12,22 2,12" fill="${color}" stroke="#000" stroke-width="2"/></svg>`;
+            } else if (shape === 'star') {
+                svg = `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><polygon points="12,2 15,9 22,9 16.5,14 18.5,21 12,17 5.5,21 7.5,14 2,9 9,9" fill="${color}" stroke="#000" stroke-width="1.5"/></svg>`;
+            } else if (shape === 'donut') {
+                svg = `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="${color}" stroke-width="4"/></svg>`;
+            } else if (shape === 'target') {
+                svg = `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="${color}" stroke-width="2.5"/><circle cx="12" cy="12" r="3" fill="${color}"/></svg>`;
+            } else if (shape === 'pin') {
+                svg = `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="${color}" stroke="#000" stroke-width="1.5"/></svg>`;
+            } else {
+                svg = `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${color}" stroke="#000" stroke-width="2"/></svg>`;
+            }
+
+            const marker = L.marker(latlng, {
+                icon: L.divIcon({
+                    className: '',
+                    html: svg,
+                    iconSize: [sz, sz],
+                    iconAnchor: [half, half]
+                })
+            });
+            if (label) marker.bindTooltip(label, { direction: 'top', offset: [0, -half] });
+            if (featureId) {
+                marker.on('click', () => selectAndRevealFeature(featureId, false));
+            }
+            return marker;
+        }
+
+        // ============================================================
+        // 3. CREACIÓN DIFERIDA DE CAPAS Y VISIBILIDAD
+        // ============================================================
+        function ensureFeatureLayer(f) {
+            if (f.layer) return f.layer;
+            if (!f.coords || !f.coords.length) return null;
+            const color = f.color || '#3b82f6';
+            if (f.geomType === 'Point') {
+                f.layer = createPointMarker(f.coords[0], color, f.name, f.shape || 'circle', f.scale || 1, f.id);
+            } else if (f.geomType === 'LineString') {
+                f.layer = L.polyline(f.coords, { color, weight: f.width || 3, opacity: 0.9 })
+                    .bindTooltip(f.name || 'Ruta');
+                f.layer.on('click', () => selectAndRevealFeature(f.id, false));
+            } else if (f.geomType === 'Polygon') {
+                f.layer = L.polygon(f.coords, { color, weight: f.width || 2, fillColor: color, fillOpacity: 0.25 })
+                    .bindTooltip(f.name || 'Polígono');
+                f.layer.on('click', () => selectAndRevealFeature(f.id, false));
+            }
+            return f.layer;
+        }
+
+        function setNodeVisibility(node, visible) {
+            node.checked = !!visible;
+            node.indeterminate = false;
+            (node.features || []).forEach(f => {
+                f.checked = !!visible;
+                if (visible) {
+                    const layer = ensureFeatureLayer(f);
+                    if (layer && !map.hasLayer(layer)) layer.addTo(map);
+                } else if (f.layer && map.hasLayer(f.layer)) {
+                    map.removeLayer(f.layer);
+                }
+            });
+            (node.children || []).forEach(c => setNodeVisibility(c, visible));
+        }
+
+        function setNodeExpanded(node, expanded) {
+            node.expanded = !!expanded;
+            (node.children || []).forEach(c => setNodeExpanded(c, expanded));
+        }
+
+        function syncParentCheckStates(node) {
+            let total = 0;
+            let checked = 0;
+            let indet = false;
+
+            (node.children || []).forEach(c => {
+                syncParentCheckStates(c);
+                total++;
+                if (c.checked) checked++;
+                else if (c.indeterminate) indet = true;
+            });
+            (node.features || []).forEach(f => {
+                total++;
+                if (f.checked) checked++;
+            });
+
+            if (total === 0) {
+                node.indeterminate = false;
+                return;
+            }
+            if (checked === total) {
+                node.checked = true;
+                node.indeterminate = false;
+            } else if (checked === 0 && !indet) {
+                node.checked = false;
+                node.indeterminate = false;
+            } else {
+                node.checked = false;
+                node.indeterminate = true;
+            }
+        }
+
+        function countVisibleFeatures(node) {
+            let c = 0;
+            (node.features || []).forEach(f => { if (f.checked) c++; });
+            (node.children || []).forEach(ch => { c += countVisibleFeatures(ch); });
+            return c;
+        }
+
+        function updateStatusCount() {
+            const total = rootNodes.reduce((acc, n) => acc + countVisibleFeatures(n), 0);
+            document.getElementById('status-count').textContent = `${total} visibles`;
+        }
+
+        // ============================================================
+        // 4. PARSEADOR RÁPIDO DE .KMZ / .KML (CON FORMAS ORIGINALES)
+        // ============================================================
+        function parseCoordinates(str) {
+            if (!str) return [];
+            const out = [];
+            const parts = str.trim().split(/\s+/);
+            for (let i = 0; i < parts.length; i++) {
+                const seg = parts[i].split(',');
+                if (seg.length >= 2) {
+                    const lng = parseFloat(seg[0]);
+                    const lat = parseFloat(seg[1]);
+                    if (!isNaN(lat) && !isNaN(lng)) out.push([lat, lng]);
+                }
+            }
+            return out;
+        }
+
+        function extractTagText(block, tag) {
+            const m = block.match(new RegExp(`<(?:\\w+:)?${tag}[^>]*>([\\s\\S]*?)<\\/(?:\\w+:)?${tag}>`, 'i'));
+            return m ? m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : '';
+        }
+
+        function parseKmlStylesFast(kmlText) {
+            const styles = {};
+            const styleMaps = {};
+
+            const styleRe = /<(?:\w+:)?Style\s+[^>]*id=["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:\w+:)?Style>/gi;
+            let m;
+            while ((m = styleRe.exec(kmlText)) !== null) {
+                const id = m[1];
+                const body = m[2];
+                const iconBlock = extractTagText(body, 'IconStyle');
+                const lineBlock = extractTagText(body, 'LineStyle');
+                const polyBlock = extractTagText(body, 'PolyStyle');
+                const iconColorRaw = extractTagText(iconBlock, 'color');
+                const lineColorRaw = extractTagText(lineBlock, 'color');
+                const polyColorRaw = extractTagText(polyBlock, 'color');
+                const href = extractTagText(iconBlock, 'href');
+                const scaleRaw = extractTagText(iconBlock, 'scale');
+                const widthRaw = extractTagText(lineBlock, 'width');
+                styles[id] = {
+                    color: (iconColorRaw || lineColorRaw || polyColorRaw) ? kmlColorToHex(iconColorRaw || lineColorRaw || polyColorRaw) : '#3b82f6',
+                    iconColor: iconColorRaw ? kmlColorToHex(iconColorRaw) : null,
+                    lineColor: lineColorRaw ? kmlColorToHex(lineColorRaw) : null,
+                    polyColor: polyColorRaw ? kmlColorToHex(polyColorRaw) : null,
+                    shape: detectShapeFromHref(href),
+                    scale: scaleRaw ? parseFloat(scaleRaw) || 1 : 1,
+                    width: widthRaw ? Math.max(1, parseFloat(widthRaw) || 2) : 2.5
+                };
+            }
+
+            const smRe = /<(?:\w+:)?StyleMap\s+[^>]*id=["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:\w+:)?StyleMap>/gi;
+            while ((m = smRe.exec(kmlText)) !== null) {
+                const id = m[1];
+                const body = m[2];
+                const normalMatch = body.match(/<Pair>[\s\S]*?<key>\s*normal\s*<\/key>[\s\S]*?<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>[\s\S]*?<\/Pair>/i);
+                if (normalMatch) styleMaps[id] = normalMatch[1];
+            }
+
+            return { styles, styleMaps };
+        }
+
+        async function parseKmlFast(kmlText, fileName) {
+            const { styles, styleMaps } = parseKmlStylesFast(kmlText);
+            const root = {
+                id: nextId('dir'),
+                name: fileName,
+                isFolder: true,
+                checked: false,
+                indeterminate: false,
+                expanded: false,
+                children: [],
+                features: [],
+                _seq: 0
+            };
+            const stack = [root];
+            const tokenRe = /<(\/)?(?:\w+:)?(Document|Folder|Placemark)(?:\s[^>]*)?>/gi;
+            let match;
+            let count = 0;
+
+            while ((match = tokenRe.exec(kmlText)) !== null) {
+                const isClose = !!match[1];
+                const tag = match[2].toLowerCase();
+
+                if (tag === 'folder' || tag === 'document') {
+                    if (!isClose) {
+                        // Si es el primer <Document> justo al inicio, reutilizar root para no crear una carpeta extra
+                        if (tag === 'document' && stack.length === 1 && !root._docOpened) {
+                            root._docOpened = true;
+                            const firstNameMatch = kmlText.slice(match.index, match.index + 400).match(/<(?:\w+:)?name[^>]*>([\s\S]*?)<\/(?:\w+:)?name>/i);
+                            if (firstNameMatch && !kmlText.slice(match.index, match.index + firstNameMatch.index).match(/<(?:\w+:)?(Folder|Placemark)\b/i)) {
+                                // Mantener nombre de archivo como raíz, solo marcar abierto
+                            }
+                            continue;
+                        }
+                        // Leer únicamente el <name> directo antes de la siguiente subcarpeta o placemark
+                        const after = kmlText.slice(match.index, match.index + 600);
+                        const nextChildIdx = after.search(/<(?:\w+:)?(Document|Folder|Placemark)\b/i);
+                        const headerSlice = nextChildIdx > 0 ? after.slice(0, nextChildIdx) : after;
+                        const name = extractTagText(headerSlice, 'name') || (tag === 'document' ? 'Documento' : 'Carpeta');
+                        const parent = stack[stack.length - 1];
+                        const folder = {
+                            id: nextId('dir'),
+                            name,
+                            isFolder: true,
+                            checked: false,
+                            indeterminate: false,
+                            expanded: false,
+                            children: [],
+                            features: [],
+                            _seq: 0,
+                            order: parent._seq++
+                        };
+                        parent.children.push(folder);
+                        stack.push(folder);
+                    } else if (stack.length > 1) {
+                        stack.pop();
+                    }
+                } else if (tag === 'placemark' && !isClose) {
+                    const endIdx = kmlText.indexOf('</Placemark>', match.index);
+                    if (endIdx === -1) continue;
+                    const pmBlock = kmlText.slice(match.index, endIdx + 12);
+                    tokenRe.lastIndex = endIdx + 12;
+
+                    const name = extractTagText(pmBlock, 'name') || 'Sin nombre';
+                    const styleUrl = extractTagText(pmBlock, 'styleUrl').replace('#', '').trim();
+                    let st = styles[styleUrl] || styles[styleMaps[styleUrl]] || null;
+
+                    if (!st && /<(?:\w+:)?Style/i.test(pmBlock)) {
+                        const iconBlock = extractTagText(pmBlock, 'IconStyle');
+                        const lineBlock = extractTagText(pmBlock, 'LineStyle');
+                        const polyBlock = extractTagText(pmBlock, 'PolyStyle');
+                        const iconColorRaw = extractTagText(iconBlock, 'color');
+                        const lineColorRaw = extractTagText(lineBlock, 'color');
+                        const polyColorRaw = extractTagText(polyBlock, 'color');
+                        const href = extractTagText(iconBlock, 'href');
+                        const scaleRaw = extractTagText(iconBlock, 'scale');
+                        const widthRaw = extractTagText(lineBlock, 'width');
+                        st = {
+                            color: (iconColorRaw || lineColorRaw || polyColorRaw) ? kmlColorToHex(iconColorRaw || lineColorRaw || polyColorRaw) : '#3b82f6',
+                            iconColor: iconColorRaw ? kmlColorToHex(iconColorRaw) : null,
+                            lineColor: lineColorRaw ? kmlColorToHex(lineColorRaw) : null,
+                            polyColor: polyColorRaw ? kmlColorToHex(polyColorRaw) : null,
+                            shape: detectShapeFromHref(href),
+                            scale: scaleRaw ? parseFloat(scaleRaw) || 1 : 1,
+                            width: widthRaw ? Math.max(1, parseFloat(widthRaw) || 2) : 2.5
+                        };
+                    }
+                    st = st || { color: '#3b82f6', iconColor: null, lineColor: null, polyColor: null, shape: 'circle', scale: 1, width: 2.5 };
+
+                    let geomType = null;
+                    let coordsStr = '';
+                    if (/<(?:\w+:)?Polygon/i.test(pmBlock)) {
+                        geomType = 'Polygon';
+                        coordsStr = extractTagText(pmBlock, 'coordinates');
+                    } else if (/<(?:\w+:)?LineString/i.test(pmBlock)) {
+                        geomType = 'LineString';
+                        coordsStr = extractTagText(pmBlock, 'coordinates');
+                    } else if (/<(?:\w+:)?Point/i.test(pmBlock)) {
+                        geomType = 'Point';
+                        coordsStr = extractTagText(pmBlock, 'coordinates');
+                    }
+
+                    const coords = parseCoordinates(coordsStr);
+                    if (geomType && coords.length) {
+                        const featureColor = geomType === 'LineString'
+                            ? (st.lineColor || st.color)
+                            : geomType === 'Polygon'
+                                ? (st.polyColor || st.lineColor || st.color)
+                                : (st.iconColor || st.color);
+                        const parent = stack[stack.length - 1];
+                        parent.features.push({
+                            id: nextId('pm'),
+                            name,
+                            geomType,
+                            coords,
+                            color: featureColor,
+                            shape: st.shape,
+                            scale: st.scale,
+                            width: st.width,
+                            checked: false,
+                            layer: null,
+                            order: parent._seq++
+                        });
+                    }
+                    count++;
+                    if (count % 800 === 0) {
+                        showToast(`Leyendo ${fileName}: ${count} elementos...`, 1200);
+                        await new Promise(r => setTimeout(r, 0));
+                    }
+                }
+            }
+            return { root, count };
+        }
+
+        async function handleFiles(fileList) {
+            for (const file of fileList) {
+                try {
+                    showToast(`Cargando ${file.name}...`, 4000);
+                    await new Promise(r => setTimeout(r, 15));
+                    let kmlText = '';
+                    if (file.name.toLowerCase().endsWith('.kmz')) {
+                        const buf = await file.arrayBuffer();
+                        const zip = await JSZip.loadAsync(buf);
+                        const kmlEntry = Object.keys(zip.files).find(k => k.toLowerCase().endsWith('.kml'));
+                        if (!kmlEntry) throw new Error('El KMZ no contiene archivo .kml');
+                        kmlText = await zip.files[kmlEntry].async('text');
+                    } else {
+                        kmlText = await file.text();
+                    }
+                    const { root, count } = await parseKmlFast(kmlText, file.name);
+                    rootNodes.push(root);
+                    renderPlacesTree();
+                    showToast(`${file.name} cargado apagado (${count} objetos)`);
+                } catch (err) {
+                    console.error(err);
+                    showToast(`Error al leer ${file.name}: ${err.message}`, 4000);
+                }
+            }
+        }
+
+        document.getElementById('file-input').addEventListener('change', (e) => {
+            if (e.target.files.length) handleFiles(e.target.files);
+            e.target.value = '';
+        });
+
+        const dropOverlay = document.getElementById('drop-overlay');
+        document.body.addEventListener('dragover', (e) => { e.preventDefault(); dropOverlay.classList.remove('hidden'); });
+        dropOverlay.addEventListener('dragleave', () => dropOverlay.classList.add('hidden'));
+        dropOverlay.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropOverlay.classList.add('hidden');
+            if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+        });
+
+        // ============================================================
+        // 9. BUSCADORES SEPARADOS (COORDENADAS Y KMZ)
+        // ============================================================
+        function goToCoordinates() {
+            const q = document.getElementById('coord-input').value.trim();
+            if (!q) return;
+            const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+            if (!coordMatch) {
+                showToast('Formato inválido. Usa: lat, lng', 2800);
+                return;
+            }
+            const lat = parseFloat(coordMatch[1]);
+            const lng = parseFloat(coordMatch[2]);
+            if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                showToast('Coordenadas fuera de rango', 2800);
+                return;
+            }
+            if (searchMarker) map.removeLayer(searchMarker);
+            searchMarker = L.marker([lat, lng]).addTo(map)
+                .bindPopup(`<b>Ubicación</b><br>${lat.toFixed(6)}, ${lng.toFixed(6)}`)
+                .openPopup();
+            map.setView([lat, lng], 17);
+            showToast(`Ubicación: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+        }
+
+        document.getElementById('btn-coord-go').addEventListener('click', goToCoordinates);
+        document.getElementById('coord-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') goToCoordinates();
+        });
+        document.getElementById('btn-coord-clear').addEventListener('click', () => {
+            document.getElementById('coord-input').value = '';
+            if (searchMarker) { map.removeLayer(searchMarker); searchMarker = null; }
+        });
+
+        function collectAllSearchItems(node, ancestors = [], out = []) {
+            const currentPath = [...ancestors, node];
+            out.push({ type: 'folder', node, ancestors: currentPath, name: node.name || '' });
+            (node.features || []).forEach(f => {
+                out.push({ type: 'feature', feature: f, parent: node, ancestors: currentPath, name: f.name || '' });
+            });
+            (node.children || []).forEach(c => collectAllSearchItems(c, currentPath, out));
+            return out;
+        }
+
+        function runSearch() {
+            const q = document.getElementById('search-input').value.trim();
+            const resBox = document.getElementById('search-results');
+            resBox.innerHTML = '';
+            if (!q) { resBox.classList.add('hidden'); return; }
+
+            const ql = q.toLowerCase();
+            const all = [];
+            rootNodes.forEach(n => collectAllSearchItems(n, [], all));
+            const matches = all.filter(item => item.name.toLowerCase().includes(ql)).slice(0, 20);
+
+            if (!matches.length) {
+                resBox.innerHTML = '<div class="text-slate-400 px-1 py-1">Sin resultados</div>';
+            } else {
+                matches.forEach(item => {
+                    const btn = document.createElement('button');
+                    btn.className = 'w-full text-left px-2 py-1 rounded hover:bg-slate-800 text-slate-200 flex items-center gap-1.5';
+
+                    const badge = document.createElement('span');
+                    if (item.type === 'folder') {
+                        badge.className = 'text-[9px] px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0';
+                        badge.textContent = 'Carpeta';
+                    } else {
+                        badge.className = 'text-[9px] px-1 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 shrink-0';
+                        badge.textContent = 'Objeto';
+                    }
+
+                    const label = document.createElement('span');
+                    label.className = 'truncate flex-1';
+                    label.textContent = item.name;
+
+                    btn.append(badge, label);
+                    btn.onclick = () => {
+                        if (item.type === 'folder') {
+                            item.ancestors.forEach(a => { a.expanded = true; });
+                            selectedTarget = { type: 'folder', node: item.node };
+                            renderPlacesTree();
+                            const row = document.querySelector(`[data-folder-id="${item.node.id}"]`);
+                            if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                            showToast(`Carpeta: ${item.node.name}`);
+                        } else {
+                            const f = item.feature;
+                            const layer = ensureFeatureLayer(f);
+                            if (!f.checked) {
+                                f.checked = true;
+                                if (layer && !map.hasLayer(layer)) layer.addTo(map);
+                                rootNodes.forEach(syncParentCheckStates);
+                            }
+                            selectAndRevealFeature(f.id, true);
+                            if (layer && layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 18 });
+                            else if (layer && layer.getLatLng) map.setView(layer.getLatLng(), 17);
+                        }
+                        resBox.classList.add('hidden');
+                    };
+                    resBox.appendChild(btn);
+                });
+            }
+            resBox.classList.remove('hidden');
+        }
+
+        document.getElementById('btn-search').addEventListener('click', runSearch);
+        document.getElementById('search-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') runSearch();
+        });
+        document.getElementById('btn-search-clear').addEventListener('click', () => {
+            document.getElementById('search-input').value = '';
+            document.getElementById('search-results').classList.add('hidden');
+        });
+
+        // ============================================================
+        // 5. RENDERIZADO DEL ÁRBOL LUGARES (ORDEN ORIGINAL KMZ)
+        // ============================================================
+        function deleteFeature(parent, featureId) {
+            if (!parent || !parent.features) return;
+            const idx = parent.features.findIndex(f => f.id === featureId);
+            if (idx !== -1) {
+                const f = parent.features[idx];
+                if (f.layer && map.hasLayer(f.layer)) map.removeLayer(f.layer);
+                parent.features.splice(idx, 1);
+            }
+        }
+
+        function removeFolderLayers(node) {
+            (node.features || []).forEach(f => {
+                if (f.layer && map.hasLayer(f.layer)) map.removeLayer(f.layer);
+            });
+            (node.children || []).forEach(removeFolderLayers);
+        }
+
+        function deleteFolderNode(list, folderId) {
+            const idx = list.findIndex(n => n.id === folderId);
+            if (idx !== -1) {
+                removeFolderLayers(list[idx]);
+                list.splice(idx, 1);
+                return true;
+            }
+            for (const n of list) {
+                if (n.children && deleteFolderNode(n.children, folderId)) return true;
+            }
+            return false;
+        }
+
+        function findFeatureWithPath(nodes, featureId, ancestors = []) {
+            for (const node of nodes) {
+                const path = [...ancestors, node];
+                const feat = (node.features || []).find(f => f.id === featureId);
+                if (feat) return { feature: feat, parent: node, ancestors: path };
+                const sub = findFeatureWithPath(node.children || [], featureId, path);
+                if (sub) return sub;
+            }
+            return null;
+        }
+
+        function selectAndRevealFeature(featureId, highlightFeature = true) {
+            const res = findFeatureWithPath(rootNodes, featureId);
+            if (!res) return;
+            res.ancestors.forEach(a => { a.expanded = true; });
+            selectedTarget = highlightFeature
+                ? { type: 'feature', feature: res.feature, parent: res.parent }
+                : { type: 'folder', node: res.parent };
+            renderPlacesTree();
+            const targetEl = highlightFeature
+                ? document.querySelector(`[data-feature-id="${res.feature.id}"]`)
+                : document.querySelector(`[data-folder-id="${res.parent.id}"]`);
+            if (targetEl) targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+
+        function renderTreeNode(node, container, depth = 0) {
+            const row = document.createElement('div');
+            const isSel = selectedTarget && selectedTarget.type === 'folder' && selectedTarget.node.id === node.id;
+            row.className = `tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer group ${isSel ? 'selected' : ''}`;
+            row.style.paddingLeft = `${depth * 14 + 4}px`;
+            row.dataset.folderId = node.id;
+
+            const arrow = document.createElement('span');
+            arrow.className = 'w-3 text-[10px] text-slate-400 text-center shrink-0';
+            const hasChildren = (node.children && node.children.length > 0) || (node.features && node.features.length > 0);
+            arrow.textContent = hasChildren ? (node.expanded ? '▾' : '▸') : '';
+            arrow.onclick = (e) => {
+                e.stopPropagation();
+                node.expanded = !node.expanded;
+                renderPlacesTree();
+            };
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'custom-checkbox';
+            cb.checked = !!node.checked;
+            cb.indeterminate = !!node.indeterminate;
+            cb.onclick = (e) => e.stopPropagation();
+            cb.onchange = (e) => {
+                e.stopPropagation();
+                setNodeVisibility(node, e.target.checked);
+                rootNodes.forEach(syncParentCheckStates);
+                renderPlacesTree();
+            };
+
+            const icon = document.createElement('span');
+            icon.className = 'text-amber-400 text-[11px] shrink-0';
+            icon.textContent = '📁';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'truncate flex-1 font-medium text-slate-200';
+            nameSpan.textContent = node.name;
+
+            const delBtn = document.createElement('button');
+            delBtn.className = 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 px-1 text-xs';
+            delBtn.textContent = '×';
+            delBtn.title = 'Eliminar carpeta';
+            delBtn.onclick = (e) => {
+                e.stopPropagation();
+                deleteFolderNode(rootNodes, node.id);
+                rootNodes.forEach(syncParentCheckStates);
+                renderPlacesTree();
+            };
+
+            row.onclick = () => {
+                selectedTarget = { type: 'folder', node };
+                renderPlacesTree();
+            };
+            row.oncontextmenu = (e) => {
+                e.preventDefault();
+                openContextMenu(e.clientX, e.clientY, 'folder', node, null);
+            };
+
+            row.append(arrow, cb, icon, nameSpan, delBtn);
+            container.appendChild(row);
+
+            if (node.expanded) {
+                const entries = [
+                    ...(node.children || []).map(item => ({ kind: 'folder', item, order: item.order ?? 0 })),
+                    ...(node.features || []).map(item => ({ kind: 'feature', item, order: item.order ?? 0 }))
+                ].sort((a, b) => a.order - b.order);
+
+                const limit = node._showLimit || MAX_ITEMS_PER_FOLDER;
+                let shownFeatures = 0;
+                let hiddenFeatures = 0;
+
+                for (const entry of entries) {
+                    if (entry.kind === 'folder') {
+                        renderTreeNode(entry.item, container, depth + 1);
+                    } else {
+                        if (shownFeatures >= limit) {
+                            hiddenFeatures++;
+                            continue;
+                        }
+                        shownFeatures++;
+                        const f = entry.item;
+                        const fRow = document.createElement('div');
+                        const fSel = selectedTarget && selectedTarget.type === 'feature' && selectedTarget.feature.id === f.id;
+                        fRow.className = `tree-row flex items-center gap-1.5 px-1.5 py-0.5 rounded cursor-pointer group ${fSel ? 'selected' : ''}`;
+                        fRow.style.paddingLeft = `${(depth + 1) * 14 + 18}px`;
+                        fRow.dataset.featureId = f.id;
+
+                        const fCb = document.createElement('input');
+                        fCb.type = 'checkbox';
+                        fCb.className = 'custom-checkbox';
+                        fCb.checked = !!f.checked;
+                        fCb.onclick = (e) => e.stopPropagation();
+                        fCb.onchange = (e) => {
+                            e.stopPropagation();
+                            f.checked = e.target.checked;
+                            if (f.checked) {
+                                const layer = ensureFeatureLayer(f);
+                                if (layer && !map.hasLayer(layer)) layer.addTo(map);
+                            } else if (f.layer && map.hasLayer(f.layer)) {
+                                map.removeLayer(f.layer);
+                            }
+                            rootNodes.forEach(syncParentCheckStates);
+                            renderPlacesTree();
+                        };
+
+                        const dot = document.createElement('span');
+                        dot.className = 'w-2 h-2 rounded-full shrink-0';
+                        dot.style.background = f.color || '#3b82f6';
+
+                        const fName = document.createElement('span');
+                        fName.className = 'truncate flex-1 text-slate-300';
+                        fName.textContent = f.name;
+
+                        const fDel = document.createElement('button');
+                        fDel.className = 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 px-1 text-xs';
+                        fDel.textContent = '×';
+                        fDel.title = 'Eliminar objeto';
+                        fDel.onclick = (e) => {
+                            e.stopPropagation();
+                            deleteFeature(node, f.id);
+                            rootNodes.forEach(syncParentCheckStates);
+                            renderPlacesTree();
+                        };
+
+                        fRow.onclick = () => {
+                            const layer = ensureFeatureLayer(f);
+                            if (!f.checked) {
+                                f.checked = true;
+                                if (layer && !map.hasLayer(layer)) layer.addTo(map);
+                                rootNodes.forEach(syncParentCheckStates);
+                            }
+                            selectedTarget = { type: 'feature', feature: f, parent: node };
+                            renderPlacesTree();
+                            if (layer && layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 18 });
+                            else if (layer && layer.getLatLng) map.setView(layer.getLatLng(), 17);
+                        };
+                        fRow.oncontextmenu = (e) => {
+                            e.preventDefault();
+                            openContextMenu(e.clientX, e.clientY, 'feature', f, node);
+                        };
+
+                        fRow.append(fCb, dot, fName, fDel);
+                        container.appendChild(fRow);
+                    }
+                }
+
+                if (hiddenFeatures > 0) {
+                    const moreBtn = document.createElement('button');
+                    moreBtn.className = 'text-[10px] text-blue-400 hover:text-blue-300 py-1 px-2';
+                    moreBtn.style.marginLeft = `${(depth + 1) * 14 + 18}px`;
+                    moreBtn.textContent = `Mostrar más... (${hiddenFeatures} restantes)`;
+                    moreBtn.onclick = () => {
+                        node._showLimit = limit + 200;
+                        renderPlacesTree();
+                    };
+                    container.appendChild(moreBtn);
+                }
+            }
+        }
+
+        function renderPlacesTree() {
+            const container = document.getElementById('places-tree');
+            container.innerHTML = '';
+            rootNodes.forEach(n => renderTreeNode(n, container, 0));
+            updateStatusCount();
+        }
+
+        document.getElementById('btn-toggle-all-on').addEventListener('click', () => {
+            rootNodes.forEach(n => { setNodeVisibility(n, true); setNodeExpanded(n, true); });
+            renderPlacesTree();
+        });
+        document.getElementById('btn-toggle-all-off').addEventListener('click', () => {
+            rootNodes.forEach(n => setNodeVisibility(n, false));
+            renderPlacesTree();
+        });
+
+        // ============================================================
+        // 6. MENÚ CONTEXTUAL
+        // ============================================================
+        const ctxMenu = document.getElementById('context-menu');
+        document.addEventListener('click', () => ctxMenu.classList.add('hidden'));
+
+        function openContextMenu(x, y, type, item, parent) {
+            ctxMenu.innerHTML = '';
+            const addBtn = (label, fn) => {
+                const b = document.createElement('button');
+                b.textContent = label;
+                b.onclick = (e) => { e.stopPropagation(); ctxMenu.classList.add('hidden'); fn(); };
+                ctxMenu.appendChild(b);
+            };
+            if (type === 'folder') {
+                addBtn('Añadir Carpeta', () => {
+                    item.children.push({
+                        id: nextId('dir'), name: 'Nueva Carpeta', isFolder: true,
+                        checked: false, indeterminate: false, expanded: true, children: [], features: []
+                    });
+                    item.expanded = true;
+                    renderPlacesTree();
+                });
+                addBtn('Añadir Marca aquí', () => {
+                    selectedTarget = { type: 'folder', node: item };
+                    startMode('add-point');
+                });
+                addBtn('Añadir Ruta aquí', () => {
+                    selectedTarget = { type: 'folder', node: item };
+                    startMode('add-line');
+                });
+                ctxMenu.appendChild(document.createElement('hr'));
+                addBtn('Eliminar', () => {
+                    deleteFolderNode(rootNodes, item.id);
+                    rootNodes.forEach(syncParentCheckStates);
+                    renderPlacesTree();
+                });
+            } else {
+                addBtn('Eliminar', () => {
+                    deleteFeature(parent, item.id);
+                    rootNodes.forEach(syncParentCheckStates);
+                    renderPlacesTree();
+                });
+            }
+            ctxMenu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
+            ctxMenu.style.top = `${Math.min(y, window.innerHeight - 160)}px`;
+            ctxMenu.classList.remove('hidden');
+        }
+
+        // ============================================================
+        // 7. HERRAMIENTAS: + MARCA, + RUTA, REGLA
+        // ============================================================
+        const modeBanner = document.getElementById('mode-banner');
+        const modeText = document.getElementById('mode-banner-text');
+        const btnFinish = document.getElementById('btn-mode-finish');
+
+        function stopMode() {
+            activeMode = null;
+            tempPoints = [];
+            if (tempLayer && map.hasLayer(tempLayer)) map.removeLayer(tempLayer);
+            tempLayer = null;
+            modeBanner.classList.add('hidden');
+            btnFinish.classList.add('hidden');
+        }
+
+        function startMode(mode) {
+            stopMode();
+            activeMode = mode;
+            modeBanner.classList.remove('hidden');
+            if (mode === 'add-point') {
+                modeText.textContent = 'Haz clic en el mapa para colocar la Marca';
+            } else if (mode === 'add-line') {
+                modeText.textContent = 'Haz clic para trazar la Ruta';
+                btnFinish.classList.remove('hidden');
+            } else if (mode === 'measure') {
+                modeText.textContent = 'Haz clic en el mapa para medir distancia';
+            }
+        }
+
+        document.getElementById('btn-add-point').onclick = () => startMode('add-point');
+        document.getElementById('btn-add-line').onclick = () => startMode('add-line');
+        document.getElementById('btn-measure').onclick = () => startMode('measure');
+        document.getElementById('btn-mode-cancel').onclick = stopMode;
+
+        btnFinish.onclick = () => {
+            if (activeMode === 'add-line' && tempPoints.length >= 2) {
+                const targetFolder = (selectedTarget && selectedTarget.type === 'folder') ? selectedTarget.node : rootNodes[0];
+                if (targetFolder) {
+                    const f = {
+                        id: nextId('rt'), name: `Ruta ${idCounter}`, geomType: 'LineString',
+                        coords: [...tempPoints], color: '#38bdf8', width: 3, checked: true, layer: null
+                    };
+                    const layer = ensureFeatureLayer(f);
+                    if (layer) layer.addTo(map);
+                    targetFolder.features.push(f);
+                    targetFolder.expanded = true;
+                    rootNodes.forEach(syncParentCheckStates);
+                    renderPlacesTree();
+                }
+            }
+            stopMode();
+        };
+
+        map.on('click', (e) => {
+            if (!activeMode) return;
+            if (activeMode === 'add-point') {
+                const targetFolder = (selectedTarget && selectedTarget.type === 'folder') ? selectedTarget.node : rootNodes[0];
+                if (targetFolder) {
+                    const f = {
+                        id: nextId('pm'), name: `Marca ${idCounter}`, geomType: 'Point',
+                        coords: [[e.latlng.lat, e.latlng.lng]], color: '#22c55e', shape: 'pin', checked: true, layer: null
+                    };
+                    const layer = ensureFeatureLayer(f);
+                    if (layer) layer.addTo(map);
+                    targetFolder.features.push(f);
+                    targetFolder.expanded = true;
+                    rootNodes.forEach(syncParentCheckStates);
+                    renderPlacesTree();
+                }
+                stopMode();
+            } else if (activeMode === 'add-line' || activeMode === 'measure') {
+                tempPoints.push([e.latlng.lat, e.latlng.lng]);
+                if (tempLayer && map.hasLayer(tempLayer)) map.removeLayer(tempLayer);
+                tempLayer = L.polyline(tempPoints, { color: activeMode === 'measure' ? '#f59e0b' : '#38bdf8', weight: 3, dashArray: activeMode === 'measure' ? '6,6' : null }).addTo(map);
+                if (activeMode === 'measure' && tempPoints.length >= 2) {
+                    let dist = 0;
+                    for (let i = 1; i < tempPoints.length; i++) dist += map.distance(tempPoints[i - 1], tempPoints[i]);
+                    modeText.textContent = dist > 1000 ? `Distancia: ${(dist / 1000).toFixed(2)} km` : `Distancia: ${dist.toFixed(1)} m`;
+                }
+            }
+        });
+
+        // ============================================================
+        // 8. EXPORTAR KML VISIBLE
+        // ============================================================
+        document.getElementById('btn-export-kml').addEventListener('click', () => {
+            let placemarks = '';
+            const walk = (node) => {
+                (node.features || []).forEach(f => {
+                    if (!f.checked || !f.coords || !f.coords.length) return;
+                    const coordStr = f.coords.map(c => `${c[1]},${c[0]},0`).join(' ');
+                    if (f.geomType === 'Point') placemarks += `<Placemark><name>${f.name}</name><Point><coordinates>${coordStr}</coordinates></Point></Placemark>`;
+                    else if (f.geomType === 'LineString') placemarks += `<Placemark><name>${f.name}</name><LineString><coordinates>${coordStr}</coordinates></LineString></Placemark>`;
+                });
+                (node.children || []).forEach(walk);
+            };
+            rootNodes.forEach(walk);
+            const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>${placemarks}</Document></kml>`;
+            const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'export_juarez.kml';
+            a.click();
+        });
+
+        // ============================================================
+        // 10. CAPA DEMO PRECARGADA (APAGADA POR DEFECTO)
+        // ============================================================
+        // 10. CARGA AUTOMÁTICA DESDE GITHUB / CLOUDFLARE
+        // ============================================================
+        // Reemplaza esta URL por la ruta relativa (ej. './datos.kmz') o
+        // el enlace raw de tu repositorio en GitHub:
+        // ej. 'https://raw.githubusercontent.com/USUARIO/REPO/main/CD_JUAREZ.kmz'
+        const GITHUB_KMZ_URL = '';
+        const GITHUB_KMZ_NAME = 'CD_JUAREZ.kmz';
+
+        async function loadKmzFromUrl(url, fileName) {
+            if (!url) {
+                renderPlacesTree();
+                return;
+            }
+            try {
+                showToast(`Descargando ${fileName}...`, 5000);
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`HTTP ${res.status} al descargar`);
+                let kmlText = '';
+                if (fileName.toLowerCase().endsWith('.kmz') || url.toLowerCase().split('?')[0].endsWith('.kmz')) {
+                    const buf = await res.arrayBuffer();
+                    const zip = await JSZip.loadAsync(buf);
+                    const kmlEntry = Object.keys(zip.files).find(k => k.toLowerCase().endsWith('.kml'));
+                    if (!kmlEntry) throw new Error('El KMZ no contiene archivo .kml');
+                    kmlText = await zip.files[kmlEntry].async('text');
+                } else {
+                    kmlText = await res.text();
+                }
+                const { root, count } = await parseKmlFast(kmlText, fileName);
+                rootNodes.push(root);
+                renderPlacesTree();
+                showToast(`${fileName} cargado apagado (${count} objetos)`);
+            } catch (err) {
+                console.error(err);
+                showToast(`No se pudo cargar desde GitHub: ${err.message}`, 4500);
+                renderPlacesTree();
+            }
+        }
+
+        loadKmzFromUrl(GITHUB_KMZ_URL, GITHUB_KMZ_NAME);
+    </script>
+</body>
+</html>
