@@ -124,6 +124,10 @@
             <button id="btn-add-point" title="Añadir Marca de posición" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition shrink-0">+ Marca</button>
             <button id="btn-add-line" title="Dibujar Ruta" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition shrink-0">+ Ruta</button>
             <button id="btn-measure" title="Medir distancia" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition shrink-0">Regla</button>
+            <button id="btn-gps" title="Ubicación en tiempo real" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition shrink-0 flex items-center gap-1">
+                <span>📍</span>
+                <span>GPS</span>
+            </button>
 
             <!-- Selector de capa base -->
             <select id="basemap-select" class="bg-slate-800 border border-slate-600 text-slate-200 text-xs rounded-md px-2 py-1.5 outline-none shrink-0">
@@ -933,6 +937,282 @@
         document.getElementById('btn-toggle-all-off')?.addEventListener('click', () => {
             rootNodes.forEach(n => setNodeVisibility(n, false));
             renderPlacesTree();
+        });
+
+        // ============================================================
+        // 6. HERRAMIENTAS SUPERIORES (+ MARCA, + RUTA, REGLA, EXPORTAR KML)
+        // ============================================================
+        const modeBanner = document.getElementById('mode-banner');
+        const modeBannerText = document.getElementById('mode-banner-text');
+        const btnModeFinish = document.getElementById('btn-mode-finish');
+        const btnModeCancel = document.getElementById('btn-mode-cancel');
+
+        function clearTempDrawing() {
+            tempPoints = [];
+            if (tempLayer) {
+                map.removeLayer(tempLayer);
+                tempLayer = null;
+            }
+        }
+
+        function exitMode() {
+            activeMode = null;
+            clearTempDrawing();
+            modeBanner.classList.add('hidden');
+            btnModeFinish.classList.add('hidden');
+            map.getContainer().style.cursor = '';
+        }
+
+        function enterMode(mode) {
+            exitMode();
+            activeMode = mode;
+            modeBanner.classList.remove('hidden');
+            map.getContainer().style.cursor = 'crosshair';
+            if (mode === 'add-point') {
+                modeBannerText.textContent = 'Toca el mapa para colocar una Marca';
+                btnModeFinish.classList.add('hidden');
+            } else if (mode === 'add-line') {
+                modeBannerText.textContent = 'Toca el mapa para trazar la Ruta';
+                btnModeFinish.classList.remove('hidden');
+            } else if (mode === 'measure') {
+                modeBannerText.textContent = 'Regla: toca puntos para medir distancia (0 m)';
+                btnModeFinish.classList.add('hidden');
+            }
+        }
+
+        function formatDistance(meters) {
+            return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`;
+        }
+
+        function calcPolylineDistance(points) {
+            let total = 0;
+            for (let i = 1; i < points.length; i++) {
+                total += map.distance(points[i - 1], points[i]);
+            }
+            return total;
+        }
+
+        function getTargetFolder() {
+            if (selectedTarget && selectedTarget.type === 'folder' && selectedTarget.node) {
+                return selectedTarget.node;
+            }
+            if (!rootNodes.length) {
+                const newRoot = {
+                    id: nextId('dir'),
+                    name: 'Mis Lugares',
+                    isFolder: true,
+                    checked: true,
+                    indeterminate: false,
+                    expanded: true,
+                    children: [],
+                    features: [],
+                    _seq: 0
+                };
+                rootNodes.push(newRoot);
+            }
+            return rootNodes[0];
+        }
+
+        map.on('click', (e) => {
+            if (!activeMode) return;
+            const ll = [e.latlng.lat, e.latlng.lng];
+
+            if (activeMode === 'add-point') {
+                const folder = getTargetFolder();
+                const count = (folder.features || []).length + 1;
+                const f = {
+                    id: nextId('pm'),
+                    name: `Marca ${count}`,
+                    geomType: 'Point',
+                    coords: [ll],
+                    color: '#3b82f6',
+                    shape: 'pin',
+                    scale: 1.1,
+                    width: 2.5,
+                    checked: true,
+                    layer: null,
+                    order: (folder._seq || 0)
+                };
+                folder._seq = (folder._seq || 0) + 1;
+                folder.features.push(f);
+                folder.expanded = true;
+                const layer = ensureFeatureLayer(f);
+                if (layer) layer.addTo(map);
+                rootNodes.forEach(syncParentCheckStates);
+                renderPlacesTree();
+                showToast(`Marca agregada en "${folder.name}"`);
+                exitMode();
+            } else if (activeMode === 'add-line' || activeMode === 'measure') {
+                tempPoints.push(ll);
+                if (tempLayer) map.removeLayer(tempLayer);
+                tempLayer = L.polyline(tempPoints, {
+                    color: activeMode === 'measure' ? '#f59e0b' : '#3b82f6',
+                    weight: 3.5,
+                    dashArray: activeMode === 'measure' ? '6, 6' : null
+                }).addTo(map);
+
+                if (activeMode === 'measure') {
+                    const dist = calcPolylineDistance(tempPoints);
+                    modeBannerText.textContent = `Regla: ${formatDistance(dist)} (${tempPoints.length} pts)`;
+                } else {
+                    modeBannerText.textContent = `Ruta: ${tempPoints.length} puntos (pulsa Finalizar)`;
+                }
+            }
+        });
+
+        btnModeFinish.addEventListener('click', () => {
+            if (activeMode === 'add-line' && tempPoints.length >= 2) {
+                const folder = getTargetFolder();
+                const count = (folder.features || []).length + 1;
+                const f = {
+                    id: nextId('pm'),
+                    name: `Ruta ${count}`,
+                    geomType: 'LineString',
+                    coords: [...tempPoints],
+                    color: '#3b82f6',
+                    shape: 'circle',
+                    scale: 1,
+                    width: 3,
+                    checked: true,
+                    layer: null,
+                    order: (folder._seq || 0)
+                };
+                folder._seq = (folder._seq || 0) + 1;
+                folder.features.push(f);
+                folder.expanded = true;
+                const layer = ensureFeatureLayer(f);
+                if (layer) layer.addTo(map);
+                rootNodes.forEach(syncParentCheckStates);
+                renderPlacesTree();
+                showToast(`Ruta agregada en "${folder.name}"`);
+            } else if (activeMode === 'add-line') {
+                showToast('Agrega al menos 2 puntos para la ruta');
+                return;
+            }
+            exitMode();
+        });
+
+        btnModeCancel.addEventListener('click', exitMode);
+        document.getElementById('btn-add-point').addEventListener('click', () => enterMode('add-point'));
+        document.getElementById('btn-add-line').addEventListener('click', () => enterMode('add-line'));
+        document.getElementById('btn-measure').addEventListener('click', () => enterMode('measure'));
+
+        // Exportar elementos visibles a KML
+        function collectVisibleFeatures(node, out = []) {
+            (node.features || []).forEach(f => { if (f.checked) out.push(f); });
+            (node.children || []).forEach(c => collectVisibleFeatures(c, out));
+            return out;
+        }
+
+        function escapeXml(str) {
+            return String(str || '').replace(/[<>&'"]/g, c => ({
+                '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;'
+            }[c]));
+        }
+
+        document.getElementById('btn-export-kml').addEventListener('click', () => {
+            const visible = [];
+            rootNodes.forEach(n => collectVisibleFeatures(n, visible));
+            if (!visible.length) {
+                showToast('No hay objetos visibles para exportar');
+                return;
+            }
+            const placemarks = visible.map(f => {
+                const coordStr = f.coords.map(c => `${c[1]},${c[0]},0`).join(' ');
+                if (f.geomType === 'Point') {
+                    return `<Placemark><name>${escapeXml(f.name)}</name><Point><coordinates>${coordStr}</coordinates></Point></Placemark>`;
+                } else if (f.geomType === 'LineString') {
+                    return `<Placemark><name>${escapeXml(f.name)}</name><LineString><coordinates>${coordStr}</coordinates></LineString></Placemark>`;
+                }
+                return `<Placemark><name>${escapeXml(f.name)}</name><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordStr}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+            }).join('\n');
+
+            const kml = `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>EarthWeb_Export</name>\n${placemarks}\n</Document></kml>`;
+            const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'EarthWeb_visibles.kml';
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast(`Exportados ${visible.length} objetos a KML`);
+        });
+
+        // ============================================================
+        // 7. UBICACIÓN EN TIEMPO REAL (GPS)
+        // ============================================================
+        let gpsWatchId = null;
+        let gpsMarker = null;
+        let gpsCircle = null;
+        let gpsFirstFix = true;
+        const btnGps = document.getElementById('btn-gps');
+
+        function stopGps() {
+            if (gpsWatchId !== null) {
+                navigator.geolocation.clearWatch(gpsWatchId);
+                gpsWatchId = null;
+            }
+            if (gpsMarker) { map.removeLayer(gpsMarker); gpsMarker = null; }
+            if (gpsCircle) { map.removeLayer(gpsCircle); gpsCircle = null; }
+            btnGps.classList.remove('bg-blue-600', 'border-blue-400', 'text-white');
+            btnGps.classList.add('bg-slate-800', 'border-slate-600');
+            showToast('GPS desactivado');
+        }
+
+        btnGps.addEventListener('click', () => {
+            if (gpsWatchId !== null) {
+                stopGps();
+                return;
+            }
+            if (!navigator.geolocation) {
+                showToast('Tu navegador no soporta geolocalización', 3000);
+                return;
+            }
+            gpsFirstFix = true;
+            btnGps.classList.remove('bg-slate-800', 'border-slate-600');
+            btnGps.classList.add('bg-blue-600', 'border-blue-400', 'text-white');
+            showToast('Obteniendo ubicación en tiempo real...', 3000);
+
+            gpsWatchId = navigator.geolocation.watchPosition(
+                (pos) => {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    const acc = pos.coords.accuracy || 15;
+                    const ll = [lat, lng];
+
+                    if (!gpsMarker) {
+                        gpsMarker = L.circleMarker(ll, {
+                            radius: 7,
+                            fillColor: '#3b82f6',
+                            color: '#ffffff',
+                            weight: 2.5,
+                            fillOpacity: 1
+                        }).addTo(map).bindTooltip('Tu ubicación', { direction: 'top' });
+                        gpsCircle = L.circle(ll, {
+                            radius: acc,
+                            color: '#3b82f6',
+                            weight: 1,
+                            fillColor: '#3b82f6',
+                            fillOpacity: 0.15
+                        }).addTo(map);
+                    } else {
+                        gpsMarker.setLatLng(ll);
+                        gpsCircle.setLatLng(ll).setRadius(acc);
+                    }
+
+                    if (gpsFirstFix) {
+                        map.setView(ll, Math.max(map.getZoom(), 16));
+                        gpsFirstFix = false;
+                        showToast(`GPS activo (±${Math.round(acc)} m)`);
+                    }
+                },
+                (err) => {
+                    console.error(err);
+                    showToast(`Error GPS: ${err.message}`, 4000);
+                    stopGps();
+                },
+                { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+            );
         });
 
         // ============================================================
