@@ -91,6 +91,10 @@
     <!-- BARRA SUPERIOR -->
     <header class="h-12 bg-slate-900 border-b border-slate-700 px-3 flex items-center justify-between gap-2 shrink-0 z-20">
         <div class="flex items-center gap-2 min-w-0">
+            <!-- Botón menú móvil para abrir/cerrar panel Lugares -->
+            <button id="btn-mobile-sidebar" class="md:hidden bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs px-2.5 py-1.5 rounded-md shrink-0">
+                ☰ Lugares
+            </button>
             <div class="w-7 h-7 rounded-md bg-blue-600 flex items-center justify-center shadow text-white font-bold text-sm shrink-0">E</div>
             <div class="truncate">
                 <span class="font-semibold text-sm text-slate-100">EarthWeb Pro</span>
@@ -101,41 +105,51 @@
             </span>
         </div>
 
-        <div class="flex items-center gap-1.5 flex-wrap">
+        <div class="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5">
             <!-- Subir KMZ / KML -->
-            <label class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-2.5 py-1.5 rounded-md flex items-center gap-1.5 transition">
-                <span>Importar KMZ/KML</span>
+            <label class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-2.5 py-1.5 rounded-md flex items-center gap-1.5 transition shrink-0">
+                <span class="hidden sm:inline">Importar KMZ/KML</span>
+                <span class="sm:hidden">+ KMZ</span>
                 <input id="file-input" type="file" accept=".kmz,.kml" multiple class="hidden" />
             </label>
 
             <!-- Herramientas rápidas -->
-            <button id="btn-add-point" title="Añadir Marca de posición" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition">+ Marca</button>
-            <button id="btn-add-line" title="Dibujar Ruta" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition">+ Ruta</button>
-            <button id="btn-measure" title="Medir distancia" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition">Regla</button>
+            <button id="btn-add-point" title="Añadir Marca de posición" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition shrink-0">+ Marca</button>
+            <button id="btn-add-line" title="Dibujar Ruta" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition shrink-0">+ Ruta</button>
+            <button id="btn-measure" title="Medir distancia" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2 py-1.5 rounded-md transition shrink-0">Regla</button>
 
             <!-- Selector de capa base -->
-            <select id="basemap-select" class="bg-slate-800 border border-slate-600 text-slate-200 text-xs rounded-md px-2 py-1.5 outline-none">
+            <select id="basemap-select" class="bg-slate-800 border border-slate-600 text-slate-200 text-xs rounded-md px-2 py-1.5 outline-none shrink-0">
                 <option value="satellite">Satelital</option>
                 <option value="streets">Calles</option>
                 <option value="dark">Oscuro</option>
             </select>
 
             <!-- Exportar KML visible -->
-            <button id="btn-export-kml" class="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium px-2.5 py-1.5 rounded-md transition">Exportar KML</button>
+            <button id="btn-export-kml" class="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium px-2.5 py-1.5 rounded-md transition shrink-0">
+                <span class="hidden sm:inline">Exportar KML</span>
+                <span class="sm:hidden">KML</span>
+            </button>
         </div>
     </header>
 
     <!-- CONTENEDOR PRINCIPAL -->
-    <div class="flex flex-1 min-h-0 overflow-hidden">
-        <!-- PANEL LATERAL IZQUIERDO -->
-        <aside class="w-80 bg-slate-900 border-r border-slate-700 flex flex-col shrink-0 z-10">
+    <div class="flex flex-1 min-h-0 overflow-hidden relative">
+        <!-- FONDO OSCURO PARA DRAWER MÓVIL -->
+        <div id="mobile-backdrop" class="hidden fixed inset-0 bg-black/50 z-30 md:hidden"></div>
+
+        <!-- PANEL LATERAL IZQUIERDO (DRAWER EN MÓVIL) -->
+        <aside id="sidebar" class="fixed md:static inset-y-0 left-0 w-80 max-w-[85vw] bg-slate-900 border-r border-slate-700 flex flex-col shrink-0 z-40 transform -translate-x-full md:translate-x-0 transition-transform duration-200 ease-in-out shadow-2xl md:shadow-none">
             <!-- BUSCADOR DE COORDENADAS -->
             <div class="p-2.5 border-b border-slate-700">
-                <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Ir a coordenadas</div>
+                <div class="flex items-center justify-between mb-1.5">
+                    <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Ir a coordenadas</div>
+                    <button id="btn-mobile-close" class="md:hidden text-slate-400 hover:text-white text-base leading-none px-1" title="Cerrar panel">&times;</button>
+                </div>
                 <div class="flex gap-1">
-                    <input id="coord-input" type="text" placeholder="31.635204, -106.378891" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 outline-none focus:border-blue-500" />
-                    <button id="btn-coord-go" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-2.5 py-1 rounded">Ir</button>
-                    <button id="btn-coord-clear" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-2 py-1 rounded" title="Limpiar">×</button>
+                    <input id="coord-input" type="text" placeholder="31.635204, -106.378891" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500" />
+                    <button id="btn-coord-go" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-2.5 py-1.5 rounded">Ir</button>
+                    <button id="btn-coord-clear" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-2 py-1.5 rounded" title="Limpiar">×</button>
                 </div>
             </div>
 
@@ -776,6 +790,7 @@
                             selectAndRevealFeature(f.id, true);
                             if (layer && layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 18 });
                             else if (layer && layer.getLatLng) map.setView(layer.getLatLng(), 17);
+                            if (window.innerWidth < 768) toggleMobileSidebar(false);
                         }
                         resBox.classList.add('hidden');
                     };
@@ -795,404 +810,37 @@
         });
 
         // ============================================================
-        // 5. RENDERIZADO DEL ÁRBOL LUGARES (ORDEN ORIGINAL KMZ)
+        // 11. CONTROL DEL PANEL LATERAL EN MÓVIL
         // ============================================================
-        function deleteFeature(parent, featureId) {
-            if (!parent || !parent.features) return;
-            const idx = parent.features.findIndex(f => f.id === featureId);
-            if (idx !== -1) {
-                const f = parent.features[idx];
-                if (f.layer && map.hasLayer(f.layer)) map.removeLayer(f.layer);
-                parent.features.splice(idx, 1);
-            }
-        }
+        const sidebarEl = document.getElementById('sidebar');
+        const mobileBackdrop = document.getElementById('mobile-backdrop');
 
-        function removeFolderLayers(node) {
-            (node.features || []).forEach(f => {
-                if (f.layer && map.hasLayer(f.layer)) map.removeLayer(f.layer);
-            });
-            (node.children || []).forEach(removeFolderLayers);
-        }
-
-        function deleteFolderNode(list, folderId) {
-            const idx = list.findIndex(n => n.id === folderId);
-            if (idx !== -1) {
-                removeFolderLayers(list[idx]);
-                list.splice(idx, 1);
-                return true;
-            }
-            for (const n of list) {
-                if (n.children && deleteFolderNode(n.children, folderId)) return true;
-            }
-            return false;
-        }
-
-        function findFeatureWithPath(nodes, featureId, ancestors = []) {
-            for (const node of nodes) {
-                const path = [...ancestors, node];
-                const feat = (node.features || []).find(f => f.id === featureId);
-                if (feat) return { feature: feat, parent: node, ancestors: path };
-                const sub = findFeatureWithPath(node.children || [], featureId, path);
-                if (sub) return sub;
-            }
-            return null;
-        }
-
-        function selectAndRevealFeature(featureId, highlightFeature = true) {
-            const res = findFeatureWithPath(rootNodes, featureId);
-            if (!res) return;
-            res.ancestors.forEach(a => { a.expanded = true; });
-            selectedTarget = highlightFeature
-                ? { type: 'feature', feature: res.feature, parent: res.parent }
-                : { type: 'folder', node: res.parent };
-            renderPlacesTree();
-            const targetEl = highlightFeature
-                ? document.querySelector(`[data-feature-id="${res.feature.id}"]`)
-                : document.querySelector(`[data-folder-id="${res.parent.id}"]`);
-            if (targetEl) targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }
-
-        function renderTreeNode(node, container, depth = 0) {
-            const row = document.createElement('div');
-            const isSel = selectedTarget && selectedTarget.type === 'folder' && selectedTarget.node.id === node.id;
-            row.className = `tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer group ${isSel ? 'selected' : ''}`;
-            row.style.paddingLeft = `${depth * 14 + 4}px`;
-            row.dataset.folderId = node.id;
-
-            const arrow = document.createElement('span');
-            arrow.className = 'w-3 text-[10px] text-slate-400 text-center shrink-0';
-            const hasChildren = (node.children && node.children.length > 0) || (node.features && node.features.length > 0);
-            arrow.textContent = hasChildren ? (node.expanded ? '▾' : '▸') : '';
-            arrow.onclick = (e) => {
-                e.stopPropagation();
-                node.expanded = !node.expanded;
-                renderPlacesTree();
-            };
-
-            const cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.className = 'custom-checkbox';
-            cb.checked = !!node.checked;
-            cb.indeterminate = !!node.indeterminate;
-            cb.onclick = (e) => e.stopPropagation();
-            cb.onchange = (e) => {
-                e.stopPropagation();
-                setNodeVisibility(node, e.target.checked);
-                rootNodes.forEach(syncParentCheckStates);
-                renderPlacesTree();
-            };
-
-            const icon = document.createElement('span');
-            icon.className = 'text-amber-400 text-[11px] shrink-0';
-            icon.textContent = '📁';
-
-            const nameSpan = document.createElement('span');
-            nameSpan.className = 'truncate flex-1 font-medium text-slate-200';
-            nameSpan.textContent = node.name;
-
-            const delBtn = document.createElement('button');
-            delBtn.className = 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 px-1 text-xs';
-            delBtn.textContent = '×';
-            delBtn.title = 'Eliminar carpeta';
-            delBtn.onclick = (e) => {
-                e.stopPropagation();
-                deleteFolderNode(rootNodes, node.id);
-                rootNodes.forEach(syncParentCheckStates);
-                renderPlacesTree();
-            };
-
-            row.onclick = () => {
-                selectedTarget = { type: 'folder', node };
-                renderPlacesTree();
-            };
-            row.oncontextmenu = (e) => {
-                e.preventDefault();
-                openContextMenu(e.clientX, e.clientY, 'folder', node, null);
-            };
-
-            row.append(arrow, cb, icon, nameSpan, delBtn);
-            container.appendChild(row);
-
-            if (node.expanded) {
-                const entries = [
-                    ...(node.children || []).map(item => ({ kind: 'folder', item, order: item.order ?? 0 })),
-                    ...(node.features || []).map(item => ({ kind: 'feature', item, order: item.order ?? 0 }))
-                ].sort((a, b) => a.order - b.order);
-
-                const limit = node._showLimit || MAX_ITEMS_PER_FOLDER;
-                let shownFeatures = 0;
-                let hiddenFeatures = 0;
-
-                for (const entry of entries) {
-                    if (entry.kind === 'folder') {
-                        renderTreeNode(entry.item, container, depth + 1);
-                    } else {
-                        if (shownFeatures >= limit) {
-                            hiddenFeatures++;
-                            continue;
-                        }
-                        shownFeatures++;
-                        const f = entry.item;
-                        const fRow = document.createElement('div');
-                        const fSel = selectedTarget && selectedTarget.type === 'feature' && selectedTarget.feature.id === f.id;
-                        fRow.className = `tree-row flex items-center gap-1.5 px-1.5 py-0.5 rounded cursor-pointer group ${fSel ? 'selected' : ''}`;
-                        fRow.style.paddingLeft = `${(depth + 1) * 14 + 18}px`;
-                        fRow.dataset.featureId = f.id;
-
-                        const fCb = document.createElement('input');
-                        fCb.type = 'checkbox';
-                        fCb.className = 'custom-checkbox';
-                        fCb.checked = !!f.checked;
-                        fCb.onclick = (e) => e.stopPropagation();
-                        fCb.onchange = (e) => {
-                            e.stopPropagation();
-                            f.checked = e.target.checked;
-                            if (f.checked) {
-                                const layer = ensureFeatureLayer(f);
-                                if (layer && !map.hasLayer(layer)) layer.addTo(map);
-                            } else if (f.layer && map.hasLayer(f.layer)) {
-                                map.removeLayer(f.layer);
-                            }
-                            rootNodes.forEach(syncParentCheckStates);
-                            renderPlacesTree();
-                        };
-
-                        const dot = document.createElement('span');
-                        dot.className = 'w-2 h-2 rounded-full shrink-0';
-                        dot.style.background = f.color || '#3b82f6';
-
-                        const fName = document.createElement('span');
-                        fName.className = 'truncate flex-1 text-slate-300';
-                        fName.textContent = f.name;
-
-                        const fDel = document.createElement('button');
-                        fDel.className = 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 px-1 text-xs';
-                        fDel.textContent = '×';
-                        fDel.title = 'Eliminar objeto';
-                        fDel.onclick = (e) => {
-                            e.stopPropagation();
-                            deleteFeature(node, f.id);
-                            rootNodes.forEach(syncParentCheckStates);
-                            renderPlacesTree();
-                        };
-
-                        fRow.onclick = () => {
-                            const layer = ensureFeatureLayer(f);
-                            if (!f.checked) {
-                                f.checked = true;
-                                if (layer && !map.hasLayer(layer)) layer.addTo(map);
-                                rootNodes.forEach(syncParentCheckStates);
-                            }
-                            selectedTarget = { type: 'feature', feature: f, parent: node };
-                            renderPlacesTree();
-                            if (layer && layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 18 });
-                            else if (layer && layer.getLatLng) map.setView(layer.getLatLng(), 17);
-                        };
-                        fRow.oncontextmenu = (e) => {
-                            e.preventDefault();
-                            openContextMenu(e.clientX, e.clientY, 'feature', f, node);
-                        };
-
-                        fRow.append(fCb, dot, fName, fDel);
-                        container.appendChild(fRow);
-                    }
-                }
-
-                if (hiddenFeatures > 0) {
-                    const moreBtn = document.createElement('button');
-                    moreBtn.className = 'text-[10px] text-blue-400 hover:text-blue-300 py-1 px-2';
-                    moreBtn.style.marginLeft = `${(depth + 1) * 14 + 18}px`;
-                    moreBtn.textContent = `Mostrar más... (${hiddenFeatures} restantes)`;
-                    moreBtn.onclick = () => {
-                        node._showLimit = limit + 200;
-                        renderPlacesTree();
-                    };
-                    container.appendChild(moreBtn);
-                }
-            }
-        }
-
-        function renderPlacesTree() {
-            const container = document.getElementById('places-tree');
-            container.innerHTML = '';
-            rootNodes.forEach(n => renderTreeNode(n, container, 0));
-            updateStatusCount();
-        }
-
-        document.getElementById('btn-toggle-all-on').addEventListener('click', () => {
-            rootNodes.forEach(n => { setNodeVisibility(n, true); setNodeExpanded(n, true); });
-            renderPlacesTree();
-        });
-        document.getElementById('btn-toggle-all-off').addEventListener('click', () => {
-            rootNodes.forEach(n => setNodeVisibility(n, false));
-            renderPlacesTree();
-        });
-
-        // ============================================================
-        // 6. MENÚ CONTEXTUAL
-        // ============================================================
-        const ctxMenu = document.getElementById('context-menu');
-        document.addEventListener('click', () => ctxMenu.classList.add('hidden'));
-
-        function openContextMenu(x, y, type, item, parent) {
-            ctxMenu.innerHTML = '';
-            const addBtn = (label, fn) => {
-                const b = document.createElement('button');
-                b.textContent = label;
-                b.onclick = (e) => { e.stopPropagation(); ctxMenu.classList.add('hidden'); fn(); };
-                ctxMenu.appendChild(b);
-            };
-            if (type === 'folder') {
-                addBtn('Añadir Carpeta', () => {
-                    item.children.push({
-                        id: nextId('dir'), name: 'Nueva Carpeta', isFolder: true,
-                        checked: false, indeterminate: false, expanded: true, children: [], features: []
-                    });
-                    item.expanded = true;
-                    renderPlacesTree();
-                });
-                addBtn('Añadir Marca aquí', () => {
-                    selectedTarget = { type: 'folder', node: item };
-                    startMode('add-point');
-                });
-                addBtn('Añadir Ruta aquí', () => {
-                    selectedTarget = { type: 'folder', node: item };
-                    startMode('add-line');
-                });
-                ctxMenu.appendChild(document.createElement('hr'));
-                addBtn('Eliminar', () => {
-                    deleteFolderNode(rootNodes, item.id);
-                    rootNodes.forEach(syncParentCheckStates);
-                    renderPlacesTree();
-                });
+        function toggleMobileSidebar(open) {
+            if (!sidebarEl || !mobileBackdrop) return;
+            if (open) {
+                sidebarEl.classList.remove('-translate-x-full');
+                mobileBackdrop.classList.remove('hidden');
             } else {
-                addBtn('Eliminar', () => {
-                    deleteFeature(parent, item.id);
-                    rootNodes.forEach(syncParentCheckStates);
-                    renderPlacesTree();
-                });
+                sidebarEl.classList.add('-translate-x-full');
+                mobileBackdrop.classList.add('hidden');
             }
-            ctxMenu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
-            ctxMenu.style.top = `${Math.min(y, window.innerHeight - 160)}px`;
-            ctxMenu.classList.remove('hidden');
+            setTimeout(() => map.invalidateSize(), 220);
         }
 
-        // ============================================================
-        // 7. HERRAMIENTAS: + MARCA, + RUTA, REGLA
-        // ============================================================
-        const modeBanner = document.getElementById('mode-banner');
-        const modeText = document.getElementById('mode-banner-text');
-        const btnFinish = document.getElementById('btn-mode-finish');
-
-        function stopMode() {
-            activeMode = null;
-            tempPoints = [];
-            if (tempLayer && map.hasLayer(tempLayer)) map.removeLayer(tempLayer);
-            tempLayer = null;
-            modeBanner.classList.add('hidden');
-            btnFinish.classList.add('hidden');
-        }
-
-        function startMode(mode) {
-            stopMode();
-            activeMode = mode;
-            modeBanner.classList.remove('hidden');
-            if (mode === 'add-point') {
-                modeText.textContent = 'Haz clic en el mapa para colocar la Marca';
-            } else if (mode === 'add-line') {
-                modeText.textContent = 'Haz clic para trazar la Ruta';
-                btnFinish.classList.remove('hidden');
-            } else if (mode === 'measure') {
-                modeText.textContent = 'Haz clic en el mapa para medir distancia';
-            }
-        }
-
-        document.getElementById('btn-add-point').onclick = () => startMode('add-point');
-        document.getElementById('btn-add-line').onclick = () => startMode('add-line');
-        document.getElementById('btn-measure').onclick = () => startMode('measure');
-        document.getElementById('btn-mode-cancel').onclick = stopMode;
-
-        btnFinish.onclick = () => {
-            if (activeMode === 'add-line' && tempPoints.length >= 2) {
-                const targetFolder = (selectedTarget && selectedTarget.type === 'folder') ? selectedTarget.node : rootNodes[0];
-                if (targetFolder) {
-                    const f = {
-                        id: nextId('rt'), name: `Ruta ${idCounter}`, geomType: 'LineString',
-                        coords: [...tempPoints], color: '#38bdf8', width: 3, checked: true, layer: null
-                    };
-                    const layer = ensureFeatureLayer(f);
-                    if (layer) layer.addTo(map);
-                    targetFolder.features.push(f);
-                    targetFolder.expanded = true;
-                    rootNodes.forEach(syncParentCheckStates);
-                    renderPlacesTree();
-                }
-            }
-            stopMode();
-        };
-
-        map.on('click', (e) => {
-            if (!activeMode) return;
-            if (activeMode === 'add-point') {
-                const targetFolder = (selectedTarget && selectedTarget.type === 'folder') ? selectedTarget.node : rootNodes[0];
-                if (targetFolder) {
-                    const f = {
-                        id: nextId('pm'), name: `Marca ${idCounter}`, geomType: 'Point',
-                        coords: [[e.latlng.lat, e.latlng.lng]], color: '#22c55e', shape: 'pin', checked: true, layer: null
-                    };
-                    const layer = ensureFeatureLayer(f);
-                    if (layer) layer.addTo(map);
-                    targetFolder.features.push(f);
-                    targetFolder.expanded = true;
-                    rootNodes.forEach(syncParentCheckStates);
-                    renderPlacesTree();
-                }
-                stopMode();
-            } else if (activeMode === 'add-line' || activeMode === 'measure') {
-                tempPoints.push([e.latlng.lat, e.latlng.lng]);
-                if (tempLayer && map.hasLayer(tempLayer)) map.removeLayer(tempLayer);
-                tempLayer = L.polyline(tempPoints, { color: activeMode === 'measure' ? '#f59e0b' : '#38bdf8', weight: 3, dashArray: activeMode === 'measure' ? '6,6' : null }).addTo(map);
-                if (activeMode === 'measure' && tempPoints.length >= 2) {
-                    let dist = 0;
-                    for (let i = 1; i < tempPoints.length; i++) dist += map.distance(tempPoints[i - 1], tempPoints[i]);
-                    modeText.textContent = dist > 1000 ? `Distancia: ${(dist / 1000).toFixed(2)} km` : `Distancia: ${dist.toFixed(1)} m`;
-                }
-            }
+        document.getElementById('btn-mobile-sidebar')?.addEventListener('click', () => {
+            const isClosed = sidebarEl.classList.contains('-translate-x-full');
+            toggleMobileSidebar(isClosed);
         });
+        document.getElementById('btn-mobile-close')?.addEventListener('click', () => toggleMobileSidebar(false));
+        mobileBackdrop?.addEventListener('click', () => toggleMobileSidebar(false));
 
-        // ============================================================
-        // 8. EXPORTAR KML VISIBLE
-        // ============================================================
-        document.getElementById('btn-export-kml').addEventListener('click', () => {
-            let placemarks = '';
-            const walk = (node) => {
-                (node.features || []).forEach(f => {
-                    if (!f.checked || !f.coords || !f.coords.length) return;
-                    const coordStr = f.coords.map(c => `${c[1]},${c[0]},0`).join(' ');
-                    if (f.geomType === 'Point') placemarks += `<Placemark><name>${f.name}</name><Point><coordinates>${coordStr}</coordinates></Point></Placemark>`;
-                    else if (f.geomType === 'LineString') placemarks += `<Placemark><name>${f.name}</name><LineString><coordinates>${coordStr}</coordinates></LineString></Placemark>`;
-                });
-                (node.children || []).forEach(walk);
-            };
-            rootNodes.forEach(walk);
-            const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>${placemarks}</Document></kml>`;
-            const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'export_juarez.kml';
-            a.click();
-        });
-
-        // ============================================================
-        // 10. CAPA DEMO PRECARGADA (APAGADA POR DEFECTO)
-        // ============================================================
         // 10. CARGA AUTOMÁTICA DESDE GITHUB / CLOUDFLARE
         // ============================================================
         // Reemplaza esta URL por la ruta relativa (ej. './datos.kmz') o
         // el enlace raw de tu repositorio en GitHub:
         // ej. 'https://raw.githubusercontent.com/USUARIO/REPO/main/CD_JUAREZ.kmz'
-const GITHUB_KMZ_URL = './CD%20JUAREZ%2001-12-2026.kmz';
-const GITHUB_KMZ_NAME = 'CD JUAREZ 01-12-2026.kmz';
+        const GITHUB_KMZ_URL = './CD%20JUAREZ%2001-12-2026.kmz';
+        const GITHUB_KMZ_NAME = 'CD JUAREZ 01-12-2026.kmz';
 
         async function loadKmzFromUrl(url, fileName) {
             if (!url) {
