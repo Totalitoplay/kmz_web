@@ -880,7 +880,9 @@
             cb.onclick = (e) => e.stopPropagation();
             cb.onchange = (e) => {
                 e.stopPropagation();
-                setNodeChecked(node, cb.checked);
+                // Si está marcada o indeterminada (alguna subcarpeta encendida), apagar todo
+                const nextState = !(node.checked || node._indeterminate);
+                setNodeChecked(node, nextState);
                 rootNodes.forEach(syncParentCheckStates);
                 renderPlacesTree();
             };
