@@ -1353,6 +1353,13 @@
         }
 
         loadKmzFromUrl(GITHUB_KMZ_URL, GITHUB_KMZ_NAME);
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                if (typeof map !== 'undefined' && map && typeof map.invalidateSize === 'function') {
+                    map.invalidateSize();
+                }
+            }, 150);
+        });
     </script>
 </body>
 </html>
