@@ -905,6 +905,10 @@
                 node.expanded = !node.expanded;
                 renderPlacesTree();
             };
+            row.ondblclick = (e) => {
+                e.stopPropagation();
+                zoomToFolder(node);
+            };
 
             row.append(expBtn, cb, label);
             container.appendChild(row);
@@ -981,26 +985,63 @@
             countVisibleFeatures();
         }
 
+        function collectFolderCoords(node, out = []) {
+            (node.features || []).forEach(f => {
+                if (Array.isArray(f.coords)) {
+                    f.coords.forEach(c => {
+                        if (Array.isArray(c) && c.length >= 2) out.push(c);
+                    });
+                }
+            });
+            (node.children || []).forEach(c => collectFolderCoords(c, out));
+            return out;
+        }
+
+        function zoomToFolder(node) {
+            const coords = collectFolderCoords(node);
+            if (!coords.length) {
+                showToast('Esta carpeta no tiene elementos con ubicación');
+                return;
+            }
+            gpsFollow = false;
+            if (typeof updateRecenterBtnStyle === 'function') updateRecenterBtnStyle();
+            if (coords.length === 1) {
+                map.setView(coords[0], 17, { animate: true });
+            } else {
+                const bounds = L.latLngBounds(coords);
+                if (bounds.isValid()) {
+                    map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18, animate: true });
+                }
+            }
+            if (window.innerWidth < 768) toggleMobileSidebar(false);
+            showToast(`Ubicación: ${node.name}`);
+        }
+
         document.getElementById('btn-toggle-all-on').addEventListener('click', () => {
             rootNodes.forEach(n => setNodeChecked(n, true));
+            rootNodes.forEach(syncParentCheckStates);
             renderPlacesTree();
-        });
-        document.getElementById('btn-toggle-all-off').addEventListener('click', () => {
-            rootNodes.forEach(n => setNodeChecked(n, false));
-            renderPlacesTree();
+            showToast('Todas las capas encendidas');
         });
 
-        // Importar KMZ/KML manual
+        document.getElementById('btn-toggle-all-off').addEventListener('click', () => {
+            rootNodes.forEach(n => setNodeChecked(n, false));
+            rootNodes.forEach(syncParentCheckStates);
+            renderPlacesTree();
+            showToast('Todas las capas apagadas');
+        });
+
         document.getElementById('file-input').addEventListener('change', async (e) => {
             const files = Array.from(e.target.files || []);
             for (const file of files) {
                 try {
+                    showToast(`Cargando ${file.name}...`, 4000);
                     let kmlText = '';
                     if (file.name.toLowerCase().endsWith('.kmz')) {
                         const buf = await file.arrayBuffer();
                         const zip = await JSZip.loadAsync(buf);
                         const kmlEntry = Object.keys(zip.files).find(k => k.toLowerCase().endsWith('.kml'));
-                        if (!kmlEntry) throw new Error('Sin .kml dentro del KMZ');
+                        if (!kmlEntry) throw new Error('El KMZ no contiene archivo .kml');
                         kmlText = await zip.files[kmlEntry].async('text');
                     } else {
                         kmlText = await file.text();
@@ -1174,6 +1215,36 @@
         const btnGpsRecenter = document.getElementById('btn-gps-recenter');
         let lastGpsLatLng = null;
 
+        function buildGpsIcon(heading = 0) {
+            const deg = Number.isFinite(heading) ? heading : 0;
+            return L.divIcon({
+                className: 'gps-user-icon',
+                html: `
+                    <div id="gps-arrow-wrap" style="width:64px;height:64px;position:relative;transform:rotate(${deg}deg);transition:transform 0.12s linear;pointer-events:none;">
+                        <svg width="64" height="64" viewBox="0 0 64 64" style="position:absolute;inset:0;overflow:visible;">
+                            <defs>
+                                <radialGradient id="gpsConeGrad" cx="50%" cy="50%" r="50%">
+                                    <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.55"/>
+                                    <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+                                </radialGradient>
+                            </defs>
+                            <path d="M32 32 L14 6 A28 28 0 0 1 50 6 Z" fill="url(#gpsConeGrad)"/>
+                        </svg>
+                        <div style="position:absolute;left:50%;top:50%;width:16px;height:16px;transform:translate(-50%,-50%);background:#2563eb;border:3px solid #ffffff;border-radius:9999px;box-shadow:0 0 0 4px rgba(37,99,235,0.28),0 2px 6px rgba(0,0,0,0.4);"></div>
+                    </div>`,
+                iconSize: [64, 64],
+                iconAnchor: [32, 32]
+            });
+        }
+
+        function updateGpsHeading(heading) {
+            gpsHeading = heading;
+            const wrap = document.getElementById('gps-arrow-wrap');
+            if (wrap) {
+                wrap.style.transform = `rotate(${heading}deg)`;
+            }
+        }
+
         function updateRecenterBtnStyle() {
             if (!btnGpsRecenter) return;
             if (gpsWatchId !== null && gpsFollow) {
@@ -1326,78 +1397,6 @@
                 map.setView(lastGpsLatLng, Math.max(map.getZoom(), 17), { animate: true });
                 showToast('Centrado en tu ubicación actual');
             }
-        });
-
-        function stopGps() {
-            if (gpsWatchId !== null) {
-                navigator.geolocation.clearWatch(gpsWatchId);
-                gpsWatchId = null;
-            }
-            stopCompass();
-            if (gpsMarker) { map.removeLayer(gpsMarker); gpsMarker = null; }
-            if (gpsCircle) { map.removeLayer(gpsCircle); gpsCircle = null; }
-            btnGps.classList.remove('bg-blue-600', 'border-blue-400', 'text-white');
-            btnGps.classList.add('bg-slate-800', 'border-slate-600');
-            showToast('GPS desactivado');
-        }
-
-        btnGps.addEventListener('click', () => {
-            if (gpsWatchId !== null) {
-                stopGps();
-                return;
-            }
-            if (!navigator.geolocation) {
-                showToast('Tu navegador no soporta geolocalización', 3000);
-                return;
-            }
-            gpsFollow = true;
-            startCompass();
-            btnGps.classList.remove('bg-slate-800', 'border-slate-600');
-            btnGps.classList.add('bg-blue-600', 'border-blue-400', 'text-white');
-            showToast('GPS en tiempo real activado...', 2500);
-
-            gpsWatchId = navigator.geolocation.watchPosition(
-                (pos) => {
-                    const lat = pos.coords.latitude;
-                    const lng = pos.coords.longitude;
-                    const acc = pos.coords.accuracy || 15;
-                    const ll = [lat, lng];
-
-                    // Si no hay brújula o el usuario va en movimiento rápido, usar heading del GPS
-                    if (typeof pos.coords.heading === 'number' && !isNaN(pos.coords.heading) && !gpsOrientationActive) {
-                        updateGpsHeading(pos.coords.heading);
-                    }
-
-                    if (!gpsMarker) {
-                        gpsMarker = L.marker(ll, {
-                            icon: buildGpsIcon(gpsHeading),
-                            interactive: false,
-                            zIndexOffset: 1000
-                        }).addTo(map);
-                        gpsCircle = L.circle(ll, {
-                            radius: acc,
-                            color: '#3b82f6',
-                            weight: 1,
-                            fillColor: '#3b82f6',
-                            fillOpacity: 0.14
-                        }).addTo(map);
-                        map.setView(ll, Math.max(map.getZoom(), 17));
-                        showToast(`GPS activo (±${Math.round(acc)} m)`);
-                    } else {
-                        gpsMarker.setLatLng(ll);
-                        gpsCircle.setLatLng(ll).setRadius(acc);
-                        if (gpsFollow) {
-                            map.panTo(ll, { animate: true, duration: 0.35 });
-                        }
-                    }
-                },
-                (err) => {
-                    console.error(err);
-                    showToast(`Error GPS: ${err.message}`, 4000);
-                    stopGps();
-                },
-                { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
-            );
         });
 
         // ============================================================
