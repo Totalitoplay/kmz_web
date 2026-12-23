@@ -343,6 +343,16 @@
             return '#3b82f6';
         }
 
+        function kmlColorToAlpha(kmlColor, fallback = 1) {
+            if (!kmlColor) return fallback;
+            const c = kmlColor.trim().replace('#', '');
+            if (c.length === 8) {
+                const aa = parseInt(c.slice(0, 2), 16);
+                if (!Number.isNaN(aa)) return Math.max(0.05, Math.min(1, aa / 255));
+            }
+            return fallback;
+        }
+
         function hexToKmlColor(hex, alpha = 'ff') {
             const h = (hex || '#3b82f6').replace('#', '');
             if (h.length !== 6) return `${alpha}f6823b`;
@@ -368,16 +378,129 @@
         }
 
         function detectShapeFromHref(href) {
-            if (!href) return 'circle';
+            if (!href) return null;
             const h = href.toLowerCase();
             if (h.includes('triangle')) return 'triangle';
-            if (h.includes('square')) return 'square';
+            if (h.includes('square') || h.includes('blank')) return 'square';
             if (h.includes('diamond')) return 'diamond';
-            if (h.includes('star')) return 'star';
+            if (h.includes('star') || h.includes('stars')) return 'star';
             if (h.includes('donut')) return 'donut';
             if (h.includes('target')) return 'target';
+            if (h.includes('cross')) return 'cross';
             if (h.includes('pin') || h.includes('pushpin') || h.includes('paddle')) return 'pin';
+            if (h.includes('circle') || h.includes('dot') || h.includes('placemark_circle')) return 'circle';
             return 'circle';
+        }
+
+        function detectColorFromHref(href) {
+            if (!href) return null;
+            const h = href.toLowerCase();
+            if (h.includes('red-')) return '#ef4444';
+            if (h.includes('ylw-') || h.includes('yellow-')) return '#facc15';
+            if (h.includes('grn-') || h.includes('green-')) return '#22c55e';
+            if (h.includes('blu-') || h.includes('blue-') || h.includes('ltblu-')) return '#3b82f6';
+            if (h.includes('purple-') || h.includes('pink-')) return '#a855f7';
+            if (h.includes('orange-')) return '#f97316';
+            if (h.includes('wht-') || h.includes('white-')) return '#ffffff';
+            return null;
+        }
+
+        function extractTagValue(block, tag) {
+            const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
+            const m = block.match(re);
+            return m ? m[1].trim() : '';
+        }
+
+        function extractStyleObj(block) {
+            const s = {};
+            const iconStyle = extractTagValue(block, 'IconStyle');
+            if (iconStyle) {
+                const c = extractTagValue(iconStyle, 'color');
+                if (c) {
+                    s.iconColor = kmlColorToHex(c);
+                    s.iconAlpha = kmlColorToAlpha(c, 1);
+                }
+                const sc = extractTagValue(iconStyle, 'scale');
+                if (sc && !Number.isNaN(parseFloat(sc))) s.scale = parseFloat(sc);
+                const href = extractTagValue(iconStyle, 'href');
+                if (href) {
+                    s.shape = detectShapeFromHref(href);
+                    const hrefColor = detectColorFromHref(href);
+                    if (!s.iconColor && hrefColor) s.iconColor = hrefColor;
+                }
+            }
+            const lineStyle = extractTagValue(block, 'LineStyle');
+            if (lineStyle) {
+                const c = extractTagValue(lineStyle, 'color');
+                if (c) {
+                    s.lineColor = kmlColorToHex(c);
+                    s.lineAlpha = kmlColorToAlpha(c, 0.92);
+                }
+                const w = extractTagValue(lineStyle, 'width');
+                if (w && !Number.isNaN(parseFloat(w))) s.lineWidth = Math.max(1, Math.min(10, parseFloat(w)));
+            }
+            const polyStyle = extractTagValue(block, 'PolyStyle');
+            if (polyStyle) {
+                const c = extractTagValue(polyStyle, 'color');
+                if (c) {
+                    s.polyColor = kmlColorToHex(c);
+                    s.polyAlpha = kmlColorToAlpha(c, 0.25);
+                }
+                const fill = extractTagValue(polyStyle, 'fill');
+                if (fill === '0') s.polyFill = false;
+                const outline = extractTagValue(polyStyle, 'outline');
+                if (outline === '0') s.polyOutline = false;
+            }
+            return s;
+        }
+
+        function parseKmlStylesFast(kmlText) {
+            const styles = new Map();
+            const styleMaps = new Map();
+
+            const styleRe = /<Style\b[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/Style>/gi;
+            let m;
+            while ((m = styleRe.exec(kmlText)) !== null) {
+                styles.set(m[1], extractStyleObj(m[2]));
+            }
+
+            const smRe = /<StyleMap\b[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/StyleMap>/gi;
+            while ((m = smRe.exec(kmlText)) !== null) {
+                const pairs = m[2].match(/<Pair>[\s\S]*?<\/Pair>/gi) || [];
+                for (const p of pairs) {
+                    const key = extractTagValue(p, 'key');
+                    const rawUrl = extractTagValue(p, 'styleUrl');
+                    const url = rawUrl.includes('#') ? rawUrl.split('#').pop() : rawUrl;
+                    if (key === 'normal' && url) {
+                        styleMaps.set(m[1], url);
+                        break;
+                    }
+                }
+            }
+
+            return { styles, styleMaps };
+        }
+
+        function resolveStyle(styleUrl, inlineBlock, styles, styleMaps) {
+            const base = {
+                iconColor: '#3b82f6',
+                iconAlpha: 1,
+                lineColor: '#3b82f6',
+                lineAlpha: 0.92,
+                polyColor: '#3b82f6',
+                polyAlpha: 0.25,
+                polyFill: true,
+                polyOutline: true,
+                lineWidth: 2.5,
+                shape: 'circle',
+                scale: 1
+            };
+            let id = (styleUrl || '').trim();
+            if (id.includes('#')) id = id.split('#').pop();
+            if (styleMaps.has(id)) id = styleMaps.get(id);
+            const fromUrl = styles.has(id) ? styles.get(id) : {};
+            const fromInline = inlineBlock ? extractStyleObj(inlineBlock) : {};
+            return { ...base, ...fromUrl, ...fromInline };
         }
 
         function extractTagValue(block, tag) {
@@ -548,6 +671,10 @@
                         geomType,
                         coords,
                         color: geomType === 'LineString' ? st.lineColor : (geomType === 'Polygon' ? st.polyColor : st.iconColor),
+                        lineColor: st.lineColor,
+                        opacity: geomType === 'LineString' ? st.lineAlpha : (geomType === 'Polygon' ? st.polyAlpha : st.iconAlpha),
+                        polyFill: st.polyFill,
+                        polyOutline: st.polyOutline,
                         lineWidth: st.lineWidth,
                         shape: st.shape,
                         scale: st.scale,
@@ -587,6 +714,8 @@
                     return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="${color}" stroke-width="5"/></svg>`;
                 case 'target':
                     return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="${color}" stroke-width="2.5"/><circle cx="12" cy="12" r="3.5" fill="${color}"/></svg>`;
+                case 'cross':
+                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" stroke="${color}" stroke-width="4" stroke-linecap="round"/></svg>`;
                 case 'pin':
                     return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="M12 2C8 2 5 5 5 9c0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z" fill="${color}" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="9" r="2.8" fill="#fff"/></svg>`;
                 default:
@@ -604,19 +733,20 @@
                     iconSize: [px, px],
                     iconAnchor: [px / 2, f.shape === 'pin' ? px : px / 2]
                 });
-                f.layer = L.marker(f.coords[0], { icon });
+                f.layer = L.marker(f.coords[0], { icon, opacity: f.opacity ?? 1 });
             } else if (f.geomType === 'LineString') {
                 f.layer = L.polyline(f.coords, {
-                    color: f.color || '#3b82f6',
+                    color: f.lineColor || f.color || '#3b82f6',
                     weight: f.lineWidth || 3,
-                    opacity: 0.92
+                    opacity: f.opacity ?? 0.92
                 });
             } else if (f.geomType === 'Polygon') {
                 f.layer = L.polygon(f.coords, {
-                    color: f.color || '#3b82f6',
-                    weight: f.lineWidth || 2,
+                    color: f.lineColor || f.color || '#3b82f6',
+                    weight: f.polyOutline === false ? 0 : (f.lineWidth || 2),
+                    fill: f.polyFill !== false,
                     fillColor: f.color || '#3b82f6',
-                    fillOpacity: 0.25
+                    fillOpacity: f.opacity ?? 0.25
                 });
             }
             if (f.layer) {
