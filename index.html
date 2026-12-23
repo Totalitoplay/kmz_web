@@ -189,7 +189,7 @@
             </div>
 
             <!-- ÁRBOL DE LUGARES -->
-            <div id="places-tree" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-xs"></div>
+            <div id="places-tree" class="flex-1 overflow-auto p-1.5 space-y-0.5 text-xs"></div>
 
             <!-- BARRA DE ESTADO INFERIOR -->
             <div class="px-2.5 py-1.5 border-t border-slate-700 bg-slate-950 text-[10px] text-slate-400 flex items-center justify-between">
@@ -856,7 +856,7 @@
 
         function renderTreeNode(node, container, depth = 0) {
             const row = document.createElement('div');
-            row.className = 'tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer';
+            row.className = 'tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer min-w-max';
             row.style.paddingLeft = `${6 + depth * 12}px`;
             row.dataset.folderId = node.id;
             if (selectedTarget && selectedTarget.type === 'folder' && selectedTarget.node === node) {
@@ -888,8 +888,9 @@
             };
 
             const label = document.createElement('span');
-            label.className = 'truncate flex-1 text-slate-200 font-medium';
+            label.className = 'whitespace-nowrap text-slate-200 font-medium pr-2';
             label.textContent = `📁 ${node.name}`;
+            label.title = node.name;
             row.onclick = () => {
                 selectedTarget = { type: 'folder', node };
                 node.expanded = !node.expanded;
@@ -912,7 +913,7 @@
                 } else {
                     const f = ent.data;
                     const frow = document.createElement('div');
-                    frow.className = 'tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer group';
+                    frow.className = 'tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer group min-w-max';
                     frow.style.paddingLeft = `${20 + depth * 12}px`;
 
                     const fcb = document.createElement('input');
@@ -931,8 +932,9 @@
                     };
 
                     const flabel = document.createElement('span');
-                    flabel.className = 'truncate flex-1 text-slate-300';
+                    flabel.className = 'whitespace-nowrap text-slate-300 pr-2';
                     flabel.textContent = f.name;
+                    flabel.title = f.name;
                     frow.onclick = () => {
                         const layer = ensureFeatureLayer(f);
                         if (!f.checked) {
