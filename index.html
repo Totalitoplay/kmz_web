@@ -747,6 +747,7 @@
             cb.className = 'custom-checkbox';
             cb.checked = !!node.checked;
             cb.indeterminate = !!node._indeterminate;
+            cb.onclick = (e) => e.stopPropagation();
             cb.onchange = (e) => {
                 e.stopPropagation();
                 setNodeChecked(node, cb.checked);
@@ -786,6 +787,7 @@
                     fcb.type = 'checkbox';
                     fcb.className = 'custom-checkbox';
                     fcb.checked = !!f.checked;
+                    fcb.onclick = (e) => e.stopPropagation();
                     fcb.onchange = (e) => {
                         e.stopPropagation();
                         f.checked = fcb.checked;
