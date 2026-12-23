@@ -219,6 +219,15 @@
 
             <!-- TOAST -->
             <div id="toast" class="hidden absolute bottom-4 right-4 z-[1000] bg-slate-900/95 border border-slate-600 text-slate-100 text-xs px-3.5 py-2 rounded-lg shadow-xl transition"></div>
+
+            <!-- BOTÓN FLOTANTE DE UBICACIÓN ACTUAL (ESTILO GOOGLE MAPS) -->
+            <button id="btn-gps-recenter" title="Ir a mi ubicación actual" class="absolute bottom-6 right-3 z-[999] w-11 h-11 rounded-full bg-white text-slate-700 hover:bg-slate-100 shadow-lg border border-slate-300 flex items-center justify-center transition active:scale-95">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="7"/>
+                    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+                    <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+                </svg>
+            </button>
         </main>
     </div>
 
@@ -936,6 +945,7 @@
                     flabel.textContent = f.name;
                     flabel.title = f.name;
                     frow.onclick = () => {
+                        gpsFollow = false;
                         const layer = ensureFeatureLayer(f);
                         if (!f.checked) {
                             f.checked = true;
@@ -1161,35 +1171,17 @@
         let gpsHeading = 0;
         let gpsOrientationActive = false;
         const btnGps = document.getElementById('btn-gps');
+        const btnGpsRecenter = document.getElementById('btn-gps-recenter');
+        let lastGpsLatLng = null;
 
-        function buildGpsIcon(headingDeg) {
-            const rot = Number.isFinite(headingDeg) ? headingDeg : 0;
-            const svg = `
-                <div style="width:48px;height:48px;position:relative;transform:rotate(${rot}deg);transform-origin:24px 24px;transition:transform 0.12s linear;">
-                    <svg width="48" height="48" viewBox="0 0 48 48">
-                        <defs>
-                            <radialGradient id="gpsConeGrad" cx="50%" cy="50%" r="50%">
-                                <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.55"/>
-                                <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
-                            </radialGradient>
-                        </defs>
-                        <path d="M24 24 L11 4 A24 24 0 0 1 37 4 Z" fill="url(#gpsConeGrad)"/>
-                        <circle cx="24" cy="24" r="7.5" fill="#2563eb" stroke="#ffffff" stroke-width="2.5"/>
-                    </svg>
-                </div>`;
-            return L.divIcon({
-                className: '',
-                html: svg,
-                iconSize: [48, 48],
-                iconAnchor: [24, 24]
-            });
-        }
-
-        function updateGpsHeading(deg) {
-            if (!Number.isFinite(deg)) return;
-            gpsHeading = (deg + 360) % 360;
-            if (gpsMarker) {
-                gpsMarker.setIcon(buildGpsIcon(gpsHeading));
+        function updateRecenterBtnStyle() {
+            if (!btnGpsRecenter) return;
+            if (gpsWatchId !== null && gpsFollow) {
+                btnGpsRecenter.classList.remove('text-slate-700');
+                btnGpsRecenter.classList.add('text-blue-600');
+            } else {
+                btnGpsRecenter.classList.remove('text-blue-600');
+                btnGpsRecenter.classList.add('text-slate-700');
             }
         }
 
@@ -1236,7 +1228,104 @@
 
         // Si el usuario mueve el mapa manualmente, pausar el auto-centrado
         map.on('dragstart', () => {
-            if (gpsWatchId !== null) gpsFollow = false;
+            if (gpsWatchId !== null) {
+                gpsFollow = false;
+                updateRecenterBtnStyle();
+            }
+        });
+
+        function stopGps() {
+            if (gpsWatchId !== null) {
+                navigator.geolocation.clearWatch(gpsWatchId);
+                gpsWatchId = null;
+            }
+            stopCompass();
+            if (gpsMarker) { map.removeLayer(gpsMarker); gpsMarker = null; }
+            if (gpsCircle) { map.removeLayer(gpsCircle); gpsCircle = null; }
+            lastGpsLatLng = null;
+            btnGps.classList.remove('bg-blue-600', 'border-blue-400', 'text-white');
+            btnGps.classList.add('bg-slate-800', 'border-slate-600');
+            updateRecenterBtnStyle();
+            showToast('GPS desactivado');
+        }
+
+        function startGpsTracking() {
+            if (!navigator.geolocation) {
+                showToast('Tu navegador no soporta geolocalización', 3000);
+                return;
+            }
+            gpsFollow = true;
+            startCompass();
+            btnGps.classList.remove('bg-slate-800', 'border-slate-600');
+            btnGps.classList.add('bg-blue-600', 'border-blue-400', 'text-white');
+            updateRecenterBtnStyle();
+            showToast('GPS en tiempo real activado...', 2500);
+
+            gpsWatchId = navigator.geolocation.watchPosition(
+                (pos) => {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    const acc = pos.coords.accuracy || 15;
+                    const ll = [lat, lng];
+                    lastGpsLatLng = ll;
+
+                    // Si no hay brújula o el usuario va en movimiento rápido, usar heading del GPS
+                    if (typeof pos.coords.heading === 'number' && !isNaN(pos.coords.heading) && !gpsOrientationActive) {
+                        updateGpsHeading(pos.coords.heading);
+                    }
+
+                    if (!gpsMarker) {
+                        gpsMarker = L.marker(ll, {
+                            icon: buildGpsIcon(gpsHeading),
+                            interactive: false,
+                            zIndexOffset: 1000
+                        }).addTo(map);
+                        gpsCircle = L.circle(ll, {
+                            radius: acc,
+                            color: '#3b82f6',
+                            weight: 1,
+                            fillColor: '#3b82f6',
+                            fillOpacity: 0.14
+                        }).addTo(map);
+                        map.setView(ll, Math.max(map.getZoom(), 17));
+                        showToast(`GPS activo (±${Math.round(acc)} m)`);
+                    } else {
+                        gpsMarker.setLatLng(ll);
+                        gpsCircle.setLatLng(ll).setRadius(acc);
+                        if (gpsFollow) {
+                            map.panTo(ll, { animate: true, duration: 0.35 });
+                        }
+                    }
+                },
+                (err) => {
+                    console.error(err);
+                    showToast(`Error GPS: ${err.message}`, 4000);
+                    stopGps();
+                },
+                { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+            );
+        }
+
+        btnGps.addEventListener('click', () => {
+            if (gpsWatchId !== null) {
+                stopGps();
+                return;
+            }
+            startGpsTracking();
+        });
+
+        // Botón flotante estilo Google Maps: activa GPS o redirige a la ubicación actual
+        btnGpsRecenter?.addEventListener('click', () => {
+            if (gpsWatchId === null) {
+                startGpsTracking();
+                return;
+            }
+            gpsFollow = true;
+            updateRecenterBtnStyle();
+            if (lastGpsLatLng) {
+                map.setView(lastGpsLatLng, Math.max(map.getZoom(), 17), { animate: true });
+                showToast('Centrado en tu ubicación actual');
+            }
         });
 
         function stopGps() {
@@ -1329,10 +1418,13 @@
                 return;
             }
             if (searchMarker) map.removeLayer(searchMarker);
+            gpsFollow = false;
+            updateRecenterBtnStyle();
             searchMarker = L.marker([lat, lng]).addTo(map)
                 .bindPopup(`<b>Ubicación</b><br>${lat.toFixed(6)}, ${lng.toFixed(6)}`)
                 .openPopup();
             map.setView([lat, lng], 17);
+            if (window.innerWidth < 768) toggleMobileSidebar(false);
             showToast(`Ubicación: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
         }
 
@@ -1396,6 +1488,8 @@
                             if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
                             showToast(`Carpeta: ${item.node.name}`);
                         } else {
+                            gpsFollow = false;
+                            updateRecenterBtnStyle();
                             const f = item.feature;
                             const layer = ensureFeatureLayer(f);
                             if (!f.checked) {
@@ -1403,7 +1497,7 @@
                                 if (layer && !map.hasLayer(layer)) layer.addTo(map);
                                 rootNodes.forEach(syncParentCheckStates);
                             }
-                            selectAndRevealFeature(f.id, true);
+                            selectAndRevealFeature(f.id, false);
                             if (layer && layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 18 });
                             else if (layer && layer.getLatLng) map.setView(layer.getLatLng(), 17);
                             if (window.innerWidth < 768) toggleMobileSidebar(false);
