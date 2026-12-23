@@ -1103,6 +1103,7 @@
         let activeMode = null;
         let tempPoints = [];
         let tempLayer = null;
+        let measureMarkers = [];
         const modeBanner = document.getElementById('mode-banner');
         const modeText = document.getElementById('mode-banner-text');
         const btnFinish = document.getElementById('btn-mode-finish');
@@ -1111,8 +1112,14 @@
             activeMode = null;
             tempPoints = [];
             if (tempLayer) { map.removeLayer(tempLayer); tempLayer = null; }
+            measureMarkers.forEach(m => map.removeLayer(m));
+            measureMarkers = [];
             modeBanner.classList.add('hidden');
             btnFinish.classList.add('hidden');
+        }
+
+        function formatDistance(meters) {
+            return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`;
         }
 
         function ensureUserFolder() {
@@ -1213,8 +1220,23 @@
                     dashArray: activeMode === 'measure' ? '6,6' : null
                 }).addTo(map);
                 if (activeMode === 'measure') {
-                    const d = calcDistanceMeters(tempPoints);
-                    modeText.textContent = d >= 1000 ? `Distancia: ${(d / 1000).toFixed(2)} km` : `Distancia: ${Math.round(d)} m`;
+                    const total = calcDistanceMeters(tempPoints);
+                    const labelText = tempPoints.length === 1 ? '0 m' : formatDistance(total);
+                    const dot = L.circleMarker(ll, {
+                        radius: 5,
+                        color: '#0f172a',
+                        weight: 2,
+                        fillColor: '#facc15',
+                        fillOpacity: 1
+                    }).addTo(map);
+                    dot.bindTooltip(labelText, {
+                        permanent: true,
+                        direction: 'top',
+                        offset: [0, -6],
+                        className: 'bg-slate-900/90 text-amber-300 border border-amber-400/60 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow'
+                    });
+                    measureMarkers.push(dot);
+                    modeText.textContent = `Total: ${formatDistance(total)} (${tempPoints.length} pts)`;
                 }
             }
         });
