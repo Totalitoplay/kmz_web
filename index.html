@@ -272,24 +272,51 @@
         const DEFAULT_CENTER = [31.635204, -106.378891];
         const DEFAULT_ZOOM = 12;
 
+        // Límites aproximados de Ciudad Juárez, Chihuahua (evita descargar tiles fuera de la zona)
+        const CDJ_BOUNDS = L.latLngBounds(
+            [31.42, -106.68], // Suroeste
+            [31.90, -106.10]  // Noreste
+        );
+
         const map = L.map('map', {
             center: DEFAULT_CENTER,
             zoom: DEFAULT_ZOOM,
+            minZoom: 10,
+            maxZoom: 20,
+            maxBounds: CDJ_BOUNDS,
+            maxBoundsViscosity: 0.9,
             zoomControl: true,
-            preferCanvas: true
+            preferCanvas: true,
+            updateWhenIdle: true,
+            updateWhenZooming: false
         });
+
+        const tileOpts = {
+            keepBuffer: 2,
+            updateWhenIdle: true,
+            updateWhenZooming: false,
+            bounds: CDJ_BOUNDS
+        };
 
         const baseLayers = {
             satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                ...tileOpts,
                 maxZoom: 20,
+                maxNativeZoom: 19,
                 attribution: 'Esri Satellite'
             }),
             streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                maxZoom: 19,
+                ...tileOpts,
+                subdomains: 'abc',
+                maxZoom: 20,
+                maxNativeZoom: 19,
                 attribution: '&copy; OpenStreetMap'
             }),
             dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                ...tileOpts,
+                subdomains: 'abcd',
                 maxZoom: 20,
+                maxNativeZoom: 19,
                 attribution: '&copy; CartoDB'
             })
         };
@@ -944,6 +971,19 @@
                         renderPlacesTree();
                     };
 
+                    const ficon = document.createElement('span');
+                    ficon.className = 'inline-flex items-center justify-center w-4 h-4 shrink-0';
+                    if (f.geomType === 'Point') {
+                        ficon.innerHTML = buildShapeSvg(f.shape, f.color || '#3b82f6', 13);
+                    } else if (f.geomType === 'LineString') {
+                        const lc = f.lineColor || f.color || '#3b82f6';
+                        ficon.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16"><polyline points="2,13 6,6 10,10 14,3" fill="none" stroke="${lc}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+                    } else {
+                        const pc = f.color || '#3b82f6';
+                        const oc = f.lineColor || pc;
+                        ficon.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16"><polygon points="3,4 12,2 14,12 5,14" fill="${pc}" fill-opacity="0.4" stroke="${oc}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+                    }
+
                     const flabel = document.createElement('span');
                     flabel.className = 'whitespace-nowrap text-slate-300 pr-2';
                     flabel.textContent = f.name;
@@ -967,7 +1007,7 @@
                     del.textContent = '×';
                     del.onclick = (e) => { e.stopPropagation(); deleteFeature(f.id); };
 
-                    frow.append(fcb, flabel, del);
+                    frow.append(fcb, ficon, flabel, del);
                     container.appendChild(frow);
                 }
             });
