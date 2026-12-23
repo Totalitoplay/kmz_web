@@ -1118,6 +1118,27 @@
             btnFinish.classList.add('hidden');
         }
 
+        function refreshMeasureOverlay() {
+            if (tempLayer) map.removeLayer(tempLayer);
+            if (tempPoints.length >= 2) {
+                tempLayer = L.polyline(tempPoints, {
+                    color: '#facc15',
+                    weight: 3,
+                    dashArray: '6,6'
+                }).addTo(map);
+            } else {
+                tempLayer = null;
+            }
+            let running = 0;
+            for (let i = 0; i < tempPoints.length; i++) {
+                if (i > 0) running += map.distance(tempPoints[i - 1], tempPoints[i]);
+                const txt = i === 0 ? '0 m' : formatDistance(running);
+                const m = measureMarkers[i];
+                if (m) m.setTooltipContent(txt);
+            }
+            modeText.textContent = `Total: ${formatDistance(running)} (${tempPoints.length} pts) · Arrastra para ajustar`;
+        }
+
         function formatDistance(meters) {
             return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`;
         }
@@ -1220,23 +1241,28 @@
                     dashArray: activeMode === 'measure' ? '6,6' : null
                 }).addTo(map);
                 if (activeMode === 'measure') {
-                    const total = calcDistanceMeters(tempPoints);
-                    const labelText = tempPoints.length === 1 ? '0 m' : formatDistance(total);
-                    const dot = L.circleMarker(ll, {
-                        radius: 5,
-                        color: '#0f172a',
-                        weight: 2,
-                        fillColor: '#facc15',
-                        fillOpacity: 1
-                    }).addTo(map);
-                    dot.bindTooltip(labelText, {
+                    const idx = tempPoints.length - 1;
+                    const dotIcon = L.divIcon({
+                        className: '',
+                        html: `<div style="width:14px;height:14px;border-radius:9999px;background:#facc15;border:2.5px solid #0f172a;box-shadow:0 1px 4px rgba(0,0,0,0.5);cursor:move;"></div>`,
+                        iconSize: [14, 14],
+                        iconAnchor: [7, 7]
+                    });
+                    const dot = L.marker(ll, { icon: dotIcon, draggable: true }).addTo(map);
+                    dot.bindTooltip('0 m', {
                         permanent: true,
                         direction: 'top',
-                        offset: [0, -6],
+                        offset: [0, -8],
                         className: 'bg-slate-900/90 text-amber-300 border border-amber-400/60 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow'
                     });
+                    dot.on('drag', (ev) => {
+                        const p = ev.target.getLatLng();
+                        tempPoints[idx] = [p.lat, p.lng];
+                        refreshMeasureOverlay();
+                    });
+                    dot.on('click', (ev) => L.DomEvent.stopPropagation(ev));
                     measureMarkers.push(dot);
-                    modeText.textContent = `Total: ${formatDistance(total)} (${tempPoints.length} pts)`;
+                    refreshMeasureOverlay();
                 }
             }
         });
