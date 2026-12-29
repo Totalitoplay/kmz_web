@@ -786,24 +786,93 @@
                 });
             }
             if (f.layer) {
-                f.layer.bindPopup(`<b>${escapeXml(f.name)}</b>${f.desc ? `<br><span style="font-size:11px">${escapeXml(f.desc)}</span>` : ''}`);
+                f.layer.bindPopup(() => {
+                    const ll = f.geomType === 'Point'
+                        ? L.latLng(f.coords[0][0], f.coords[0][1])
+                        : (f.layer.getBounds ? f.layer.getBounds().getCenter() : L.latLng(f.coords[0][0], f.coords[0][1]));
+                    return buildLocationPopupHtml(f.name, f.desc, ll.lat, ll.lng);
+                });
                 f.layer.on('click', () => selectAndRevealFeature(f.id, false));
             }
             return f.layer;
         }
 
+        function copyTextFallback(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast(`Copiado: ${text}`);
+            } catch (err) {
+                showToast('No se pudo copiar');
+            }
+            document.body.removeChild(ta);
+        }
+
+        function shareOrCopyLocation(lat, lng, title = 'Ubicación') {
+            const latStr = lat.toFixed(6);
+            const lngStr = lng.toFixed(6);
+            const url = `https://www.google.com/maps?q=${latStr},${lngStr}`;
+            if (navigator.share) {
+                navigator.share({
+                    title,
+                    text: `${title}: ${latStr}, ${lngStr}`,
+                    url
+                }).catch(() => {});
+            } else {
+                copyTextFallback(url);
+            }
+        }
+
+        function buildLocationPopupHtml(title, desc, lat, lng) {
+            const latStr = lat.toFixed(6);
+            const lngStr = lng.toFixed(6);
+            const coordsStr = `${latStr}, ${lngStr}`;
+            const mapsUrl = `https://www.google.com/maps?q=${latStr},${lngStr}`;
+            const safeTitle = escapeXml(title || 'Ubicación').replace(/'/g, '&#39;');
+            return `
+                <div style="min-width:190px;font-family:Inter,system-ui,sans-serif;">
+                    <div style="font-weight:600;font-size:12px;color:#0f172a;margin-bottom:2px;">${escapeXml(title || 'Ubicación')}</div>
+                    ${desc ? `<div style="font-size:11px;color:#475569;margin-bottom:4px;">${escapeXml(desc)}</div>` : ''}
+                    <div style="font-family:monospace;font-size:11px;color:#334155;background:#f1f5f9;padding:3px 6px;border-radius:4px;margin-bottom:6px;">${coordsStr}</div>
+                    <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                        <button type="button" onclick="copyTextFallback('${coordsStr}')" style="flex:1;background:#2563eb;color:#fff;border:none;border-radius:4px;padding:4px 6px;font-size:10px;font-weight:600;cursor:pointer;">Copiar</button>
+                        <button type="button" onclick="shareOrCopyLocation(${latStr},${lngStr},'${safeTitle}')" style="flex:1;background:#0f172a;color:#fff;border:none;border-radius:4px;padding:4px 6px;font-size:10px;font-weight:600;cursor:pointer;">Compartir</button>
+                        <a href="${mapsUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:#16a34a;color:#fff;text-decoration:none;border-radius:4px;padding:4px 6px;font-size:10px;font-weight:600;">Maps</a>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Al dejar presionado (en celular) o dar clic derecho (en PC) sobre el mapa
+        map.on('contextmenu', (e) => {
+            if (activeMode) return;
+            const { lat, lng } = e.latlng;
+            L.popup()
+                .setLatLng(e.latlng)
+                .setContent(buildLocationPopupHtml('Punto seleccionado', '', lat, lng))
+                .openOn(map);
+        });
+
         // ============================================================
         // 5. ÁRBOL DE LUGARES Y VISIBILIDAD
         // ============================================================
         function countVisibleFeatures() {
-            let n = 0;
-            featureMap.forEach(({ feature }) => { if (feature.checked) n++; });
+            let visible = 0;
+            featureMap.forEach(({ feature }) => {
+                if (feature.checked) visible++;
+            });
             const el = document.getElementById('status-count');
-            if (el) el.textContent = `${n} visibles`;
+            if (el) el.textContent = `${visible} visibles`;
         }
 
         function setNodeChecked(node, checked) {
             node.checked = checked;
+            node._indeterminate = false;
             (node.features || []).forEach(f => {
                 f.checked = checked;
                 const layer = checked ? ensureFeatureLayer(f) : f.layer;
