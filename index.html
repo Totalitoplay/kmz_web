@@ -135,12 +135,6 @@
                 <option value="streets">Calles</option>
                 <option value="dark">Oscuro</option>
             </select>
-
-            <!-- Exportar KML visible -->
-            <button id="btn-export-kml" class="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium px-2.5 py-1.5 rounded-md transition shrink-0">
-                <span class="hidden sm:inline">Exportar KML</span>
-                <span class="sm:hidden">KML</span>
-            </button>
         </div>
     </header>
 
@@ -267,65 +261,49 @@
 
     <script>
         // ============================================================
-        // 1. INICIALIZACIÓN DEL MAPA Y CAPAS BASE
+        // 1. INICIALIZACIÓN DEL MAPA (CIUDAD JUÁREZ)
         // ============================================================
-        const DEFAULT_CENTER = [31.635204, -106.378891];
-        const DEFAULT_ZOOM = 12;
-
-        // Límites aproximados de Ciudad Juárez, Chihuahua (evita descargar tiles fuera de la zona)
-        const CDJ_BOUNDS = L.latLngBounds(
-            [31.42, -106.68], // Suroeste
-            [31.90, -106.10]  // Noreste
-        );
-
+        const juarezBounds = L.latLngBounds([31.30, -106.85], [32.05, -106.05]);
         const map = L.map('map', {
-            center: DEFAULT_CENTER,
-            zoom: DEFAULT_ZOOM,
+            center: [31.6904, -106.4245],
+            zoom: 12,
             minZoom: 10,
             maxZoom: 20,
-            maxBounds: CDJ_BOUNDS,
-            maxBoundsViscosity: 0.9,
-            zoomControl: true,
+            maxBounds: juarezBounds,
+            maxBoundsViscosity: 0.7,
             preferCanvas: true,
-            updateWhenIdle: true,
-            updateWhenZooming: false
+            zoomControl: true
         });
-
-        const tileOpts = {
-            keepBuffer: 2,
-            updateWhenIdle: true,
-            updateWhenZooming: false,
-            bounds: CDJ_BOUNDS
-        };
 
         const baseLayers = {
             satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-                ...tileOpts,
                 maxZoom: 20,
                 maxNativeZoom: 19,
-                attribution: 'Esri Satellite'
+                updateWhenIdle: true,
+                keepBuffer: 2,
+                attribution: 'Esri'
             }),
             streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                ...tileOpts,
-                subdomains: 'abc',
                 maxZoom: 20,
                 maxNativeZoom: 19,
-                attribution: '&copy; OpenStreetMap'
+                updateWhenIdle: true,
+                keepBuffer: 2,
+                attribution: 'OSM'
             }),
             dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-                ...tileOpts,
-                subdomains: 'abcd',
                 maxZoom: 20,
                 maxNativeZoom: 19,
-                attribution: '&copy; CartoDB'
+                updateWhenIdle: true,
+                keepBuffer: 2,
+                attribution: 'Carto'
             })
         };
-
         let currentBaseLayer = baseLayers.satellite.addTo(map);
+
         document.getElementById('basemap-select').addEventListener('change', (e) => {
+            const key = e.target.value;
             if (currentBaseLayer) map.removeLayer(currentBaseLayer);
-            currentBaseLayer = baseLayers[e.target.value] || baseLayers.satellite;
-            currentBaseLayer.addTo(map);
+            currentBaseLayer = (baseLayers[key] || baseLayers.satellite).addTo(map);
         });
 
         map.on('mousemove', (e) => {
@@ -340,534 +318,103 @@
         let featureMap = new Map();
         let selectedTarget = null;
         let searchMarker = null;
-        let idSeq = 1;
-        const nextId = (prefix = 'id') => `${prefix}_${idSeq++}`;
+        let _idCounter = 1;
+        function nextId(prefix = 'id') { return `${prefix}_${_idCounter++}`; }
 
         let toastTimer = null;
-        function showToast(msg, ms = 2500) {
-            const el = document.getElementById('toast');
-            if (!el) return;
-            el.textContent = msg;
-            el.classList.remove('hidden');
+        function showToast(msg, duration = 2200) {
+            const t = document.getElementById('toast');
+            if (!t) return;
+            t.textContent = msg;
+            t.classList.remove('hidden');
             clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
+            toastTimer = setTimeout(() => t.classList.add('hidden'), duration);
         }
 
-        function escapeXml(str) {
-            return String(str || '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;');
+        function escapeHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, s => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[s]));
         }
 
-        function kmlColorToHex(kmlColor) {
-            if (!kmlColor || kmlColor.length < 6) return '#3b82f6';
-            const c = kmlColor.trim().replace('#', '');
-            if (c.length === 8) {
-                const bb = c.slice(2, 4);
-                const gg = c.slice(4, 6);
-                const rr = c.slice(6, 8);
-                return `#${rr}${gg}${bb}`;
-            }
-            if (c.length === 6) {
-                const bb = c.slice(0, 2);
-                const gg = c.slice(2, 4);
-                const rr = c.slice(4, 6);
-                return `#${rr}${gg}${bb}`;
-            }
-            return '#3b82f6';
-        }
-
-        function kmlColorToAlpha(kmlColor, fallback = 1) {
-            if (!kmlColor) return fallback;
-            const c = kmlColor.trim().replace('#', '');
-            if (c.length === 8) {
-                const aa = parseInt(c.slice(0, 2), 16);
-                if (!Number.isNaN(aa)) return Math.max(0.05, Math.min(1, aa / 255));
-            }
-            return fallback;
-        }
-
-        function hexToKmlColor(hex, alpha = 'ff') {
-            const h = (hex || '#3b82f6').replace('#', '');
-            if (h.length !== 6) return `${alpha}f6823b`;
-            return `${alpha}${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}`;
-        }
-
-        // ============================================================
-        // 3. PARSEADOR RÁPIDO DE KML/KMZ (SIN DOMParser)
-        // ============================================================
-        function parseCoordinatesFast(str) {
-            const out = [];
-            if (!str) return out;
-            const tokens = str.trim().split(/\s+/);
-            for (let i = 0; i < tokens.length; i++) {
-                const parts = tokens[i].split(',');
-                if (parts.length >= 2) {
-                    const lng = parseFloat(parts[0]);
-                    const lat = parseFloat(parts[1]);
-                    if (!Number.isNaN(lat) && !Number.isNaN(lng)) out.push([lat, lng]);
-                }
-            }
-            return out;
-        }
-
-        function detectShapeFromHref(href) {
-            if (!href) return null;
-            const h = href.toLowerCase();
-            if (h.includes('triangle')) return 'triangle';
-            if (h.includes('square') || h.includes('blank')) return 'square';
-            if (h.includes('diamond')) return 'diamond';
-            if (h.includes('star') || h.includes('stars')) return 'star';
-            if (h.includes('donut')) return 'donut';
-            if (h.includes('target')) return 'target';
-            if (h.includes('cross')) return 'cross';
-            if (h.includes('pin') || h.includes('pushpin') || h.includes('paddle')) return 'pin';
-            if (h.includes('circle') || h.includes('dot') || h.includes('placemark_circle')) return 'circle';
-            return 'circle';
-        }
-
-        function detectColorFromHref(href) {
-            if (!href) return null;
-            const h = href.toLowerCase();
-            if (h.includes('red-')) return '#ef4444';
-            if (h.includes('ylw-') || h.includes('yellow-')) return '#facc15';
-            if (h.includes('grn-') || h.includes('green-')) return '#22c55e';
-            if (h.includes('blu-') || h.includes('blue-') || h.includes('ltblu-')) return '#3b82f6';
-            if (h.includes('purple-') || h.includes('pink-')) return '#a855f7';
-            if (h.includes('orange-')) return '#f97316';
-            if (h.includes('wht-') || h.includes('white-')) return '#ffffff';
-            return null;
-        }
-
-        function extractTagValue(block, tag) {
-            const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
-            const m = block.match(re);
-            return m ? m[1].trim() : '';
-        }
-
-        function extractStyleObj(block) {
-            const s = {};
-            const iconStyle = extractTagValue(block, 'IconStyle');
-            if (iconStyle) {
-                const c = extractTagValue(iconStyle, 'color');
-                if (c) {
-                    s.iconColor = kmlColorToHex(c);
-                    s.iconAlpha = kmlColorToAlpha(c, 1);
-                }
-                const sc = extractTagValue(iconStyle, 'scale');
-                if (sc && !Number.isNaN(parseFloat(sc))) s.scale = parseFloat(sc);
-                const href = extractTagValue(iconStyle, 'href');
-                if (href) {
-                    s.shape = detectShapeFromHref(href);
-                    const hrefColor = detectColorFromHref(href);
-                    if (!s.iconColor && hrefColor) s.iconColor = hrefColor;
-                }
-            }
-            const lineStyle = extractTagValue(block, 'LineStyle');
-            if (lineStyle) {
-                const c = extractTagValue(lineStyle, 'color');
-                if (c) {
-                    s.lineColor = kmlColorToHex(c);
-                    s.lineAlpha = kmlColorToAlpha(c, 0.92);
-                }
-                const w = extractTagValue(lineStyle, 'width');
-                if (w && !Number.isNaN(parseFloat(w))) s.lineWidth = Math.max(1, Math.min(10, parseFloat(w)));
-            }
-            const polyStyle = extractTagValue(block, 'PolyStyle');
-            if (polyStyle) {
-                const c = extractTagValue(polyStyle, 'color');
-                if (c) {
-                    s.polyColor = kmlColorToHex(c);
-                    s.polyAlpha = kmlColorToAlpha(c, 0.25);
-                }
-                const fill = extractTagValue(polyStyle, 'fill');
-                if (fill === '0') s.polyFill = false;
-                const outline = extractTagValue(polyStyle, 'outline');
-                if (outline === '0') s.polyOutline = false;
-            }
-            return s;
-        }
-
-        function parseKmlStylesFast(kmlText) {
-            const styles = new Map();
-            const styleMaps = new Map();
-
-            const styleRe = /<Style\b[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/Style>/gi;
-            let m;
-            while ((m = styleRe.exec(kmlText)) !== null) {
-                styles.set(m[1], extractStyleObj(m[2]));
-            }
-
-            const smRe = /<StyleMap\b[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/StyleMap>/gi;
-            while ((m = smRe.exec(kmlText)) !== null) {
-                const pairs = m[2].match(/<Pair>[\s\S]*?<\/Pair>/gi) || [];
-                for (const p of pairs) {
-                    const key = extractTagValue(p, 'key');
-                    const rawUrl = extractTagValue(p, 'styleUrl');
-                    const url = rawUrl.includes('#') ? rawUrl.split('#').pop() : rawUrl;
-                    if (key === 'normal' && url) {
-                        styleMaps.set(m[1], url);
-                        break;
-                    }
-                }
-            }
-
-            return { styles, styleMaps };
-        }
-
-        function resolveStyle(styleUrl, inlineBlock, styles, styleMaps) {
-            const base = {
-                iconColor: '#3b82f6',
-                iconAlpha: 1,
-                lineColor: '#3b82f6',
-                lineAlpha: 0.92,
-                polyColor: '#3b82f6',
-                polyAlpha: 0.25,
-                polyFill: true,
-                polyOutline: true,
-                lineWidth: 2.5,
-                shape: 'circle',
-                scale: 1
-            };
-            let id = (styleUrl || '').trim();
-            if (id.includes('#')) id = id.split('#').pop();
-            if (styleMaps.has(id)) id = styleMaps.get(id);
-            const fromUrl = styles.has(id) ? styles.get(id) : {};
-            const fromInline = inlineBlock ? extractStyleObj(inlineBlock) : {};
-            return { ...base, ...fromUrl, ...fromInline };
-        }
-
-        function extractTagValue(block, tag) {
-            const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
-            const m = block.match(re);
-            return m ? m[1].trim() : '';
-        }
-
-        function extractStyleObj(block) {
-            const s = {
-                iconColor: '#3b82f6',
-                lineColor: '#3b82f6',
-                polyColor: '#3b82f6',
-                lineWidth: 2.5,
-                shape: 'circle',
-                scale: 1
-            };
-            const iconStyle = extractTagValue(block, 'IconStyle');
-            if (iconStyle) {
-                const c = extractTagValue(iconStyle, 'color');
-                if (c) s.iconColor = kmlColorToHex(c);
-                const sc = extractTagValue(iconStyle, 'scale');
-                if (sc && !Number.isNaN(parseFloat(sc))) s.scale = parseFloat(sc);
-                const href = extractTagValue(iconStyle, 'href');
-                if (href) s.shape = detectShapeFromHref(href);
-            }
-            const lineStyle = extractTagValue(block, 'LineStyle');
-            if (lineStyle) {
-                const c = extractTagValue(lineStyle, 'color');
-                if (c) s.lineColor = kmlColorToHex(c);
-                const w = extractTagValue(lineStyle, 'width');
-                if (w && !Number.isNaN(parseFloat(w))) s.lineWidth = Math.max(1, Math.min(8, parseFloat(w)));
-            }
-            const polyStyle = extractTagValue(block, 'PolyStyle');
-            if (polyStyle) {
-                const c = extractTagValue(polyStyle, 'color');
-                if (c) s.polyColor = kmlColorToHex(c);
-            }
-            return s;
-        }
-
-        function parseKmlStylesFast(kmlText) {
-            const styles = new Map();
-            const styleMaps = new Map();
-
-            const styleRe = /<Style\b[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/Style>/gi;
-            let m;
-            while ((m = styleRe.exec(kmlText)) !== null) {
-                styles.set(m[1], extractStyleObj(m[2]));
-            }
-
-            const smRe = /<StyleMap\b[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/StyleMap>/gi;
-            while ((m = smRe.exec(kmlText)) !== null) {
-                const pairs = m[2].match(/<Pair>[\s\S]*?<\/Pair>/gi) || [];
-                for (const p of pairs) {
-                    const key = extractTagValue(p, 'key');
-                    const url = extractTagValue(p, 'styleUrl').replace(/^#/, '');
-                    if (key === 'normal' && url) {
-                        styleMaps.set(m[1], url);
-                        break;
-                    }
-                }
-            }
-
-            return { styles, styleMaps };
-        }
-
-        function resolveStyle(styleUrl, inlineBlock, styles, styleMaps) {
-            if (inlineBlock) {
-                const st = extractStyleObj(inlineBlock);
-                if (st) return st;
-            }
-            let id = (styleUrl || '').replace(/^#/, '');
-            if (styleMaps.has(id)) id = styleMaps.get(id);
-            if (styles.has(id)) return styles.get(id);
-            return {
-                iconColor: '#3b82f6',
-                lineColor: '#3b82f6',
-                polyColor: '#3b82f6',
-                lineWidth: 2.5,
-                shape: 'circle',
-                scale: 1
-            };
-        }
-
-        async function parseKmlFast(kmlText, fileName) {
-            const { styles, styleMaps } = parseKmlStylesFast(kmlText);
-            const root = {
-                id: nextId('folder'),
-                name: fileName,
-                expanded: true,
-                checked: false,
-                children: [],
-                features: [],
-                _seq: 0,
-                order: 0
-            };
-
-            const stack = [root];
-            const tokenRe = /<(\/?)(Folder|Document|Placemark)\b[^>]*>/gi;
-            let match;
+        function countVisibleFeatures() {
             let count = 0;
-
-            while ((match = tokenRe.exec(kmlText)) !== null) {
-                const isClose = match[1] === '/';
-                const tag = match[2].toLowerCase();
-
-                if (tag === 'folder' || tag === 'document') {
-                    if (!isClose) {
-                        const after = kmlText.slice(tokenRe.lastIndex, tokenRe.lastIndex + 400);
-                        const beforeChild = after.split(/<(Folder|Document|Placemark)\b/i)[0];
-                        const name = extractTagValue(beforeChild, 'name') || (tag === 'folder' ? 'Carpeta' : fileName);
-                        const parent = stack[stack.length - 1];
-                        const node = {
-                            id: nextId('folder'),
-                            name,
-                            expanded: false,
-                            checked: false,
-                            children: [],
-                            features: [],
-                            _seq: 0,
-                            order: parent._seq++
-                        };
-                        parent.children.push(node);
-                        stack.push(node);
-                    } else if (stack.length > 1) {
-                        stack.pop();
-                    }
-                } else if (tag === 'placemark' && !isClose) {
-                    const start = match.index;
-                    const endIdx = kmlText.indexOf('</Placemark>', tokenRe.lastIndex);
-                    if (endIdx === -1) continue;
-                    const block = kmlText.slice(start, endIdx + 12);
-                    tokenRe.lastIndex = endIdx + 12;
-
-                    const name = extractTagValue(block, 'name') || 'Sin nombre';
-                    const desc = extractTagValue(block, 'description') || '';
-                    const styleUrl = extractTagValue(block, 'styleUrl');
-                    const inlineStyle = extractTagValue(block, 'Style');
-                    const st = resolveStyle(styleUrl, inlineStyle, styles, styleMaps);
-
-                    let geomType = null;
-                    let coords = [];
-
-                    const ptBlock = extractTagValue(block, 'Point');
-                    const lnBlock = extractTagValue(block, 'LineString');
-                    const pgBlock = extractTagValue(block, 'Polygon');
-
-                    if (ptBlock) {
-                        geomType = 'Point';
-                        coords = parseCoordinatesFast(extractTagValue(ptBlock, 'coordinates'));
-                    } else if (lnBlock) {
-                        geomType = 'LineString';
-                        coords = parseCoordinatesFast(extractTagValue(lnBlock, 'coordinates'));
-                    } else if (pgBlock) {
-                        geomType = 'Polygon';
-                        const outer = extractTagValue(pgBlock, 'outerBoundaryIs') || pgBlock;
-                        coords = parseCoordinatesFast(extractTagValue(outer, 'coordinates'));
-                    }
-
-                    if (!geomType || !coords.length) continue;
-
-                    const parent = stack[stack.length - 1];
-                    const feature = {
-                        id: nextId('feat'),
-                        name,
-                        desc,
-                        geomType,
-                        coords,
-                        color: geomType === 'LineString' ? st.lineColor : (geomType === 'Polygon' ? st.polyColor : st.iconColor),
-                        lineColor: st.lineColor,
-                        opacity: geomType === 'LineString' ? st.lineAlpha : (geomType === 'Polygon' ? st.polyAlpha : st.iconAlpha),
-                        polyFill: st.polyFill,
-                        polyOutline: st.polyOutline,
-                        lineWidth: st.lineWidth,
-                        shape: st.shape,
-                        scale: st.scale,
-                        checked: false,
-                        layer: null,
-                        order: parent._seq++
-                    };
-                    parent.features.push(feature);
-                    featureMap.set(feature.id, { feature, parent });
-                    count++;
-
-                    if (count % 800 === 0) {
-                        showToast(`Leyendo ${fileName}: ${count} elementos...`, 2000);
-                        await new Promise(r => setTimeout(r, 0));
-                    }
-                }
-            }
-
-            return { root, count };
+            featureMap.forEach(({ feature }) => { if (feature.checked) count++; });
+            const el = document.getElementById('status-count');
+            if (el) el.textContent = `${count} visibles`;
         }
 
         // ============================================================
-        // 4. CAPAS LEAFLET E ICONOS ORIGINALES
+        // 3. CAPAS LEAFLET, ÍCONOS Y COORDENADAS
         // ============================================================
-        function buildShapeSvg(shape, color, size = 16) {
-            const s = Math.max(10, Math.min(28, size));
-            switch (shape) {
-                case 'triangle':
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><polygon points="12,3 22,20 2,20" fill="${color}" stroke="#fff" stroke-width="2"/></svg>`;
-                case 'square':
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" fill="${color}" stroke="#fff" stroke-width="2"/></svg>`;
-                case 'diamond':
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><polygon points="12,2 22,12 12,22 2,12" fill="${color}" stroke="#fff" stroke-width="2"/></svg>`;
-                case 'star':
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><polygon points="12,2 15,9 22,9.5 16.5,14 18.2,21 12,17.2 5.8,21 7.5,14 2,9.5 9,9" fill="${color}" stroke="#fff" stroke-width="1.5"/></svg>`;
-                case 'donut':
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="${color}" stroke-width="5"/></svg>`;
-                case 'target':
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="${color}" stroke-width="2.5"/><circle cx="12" cy="12" r="3.5" fill="${color}"/></svg>`;
-                case 'cross':
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" stroke="${color}" stroke-width="4" stroke-linecap="round"/></svg>`;
-                case 'pin':
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="M12 2C8 2 5 5 5 9c0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z" fill="${color}" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="9" r="2.8" fill="#fff"/></svg>`;
-                default:
-                    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="${color}" stroke="#fff" stroke-width="2.2"/></svg>`;
+        function buildPointIcon(shape, color, scale = 1) {
+            const size = Math.max(12, Math.min(28, Math.round(16 * (scale || 1))));
+            const c = color || '#3b82f6';
+            let svg = `<circle cx="12" cy="12" r="8" fill="${c}" stroke="#0f172a" stroke-width="2"/>`;
+            if (shape === 'pin') {
+                svg = `<path d="M12 2C7.6 2 4 5.6 4 10c0 5.4 8 12 8 12s8-6.6 8-12c0-4.4-3.6-8-8-8z" fill="${c}" stroke="#0f172a" stroke-width="1.8"/><circle cx="12" cy="10" r="3" fill="#fff"/>`;
+            } else if (shape === 'square') {
+                svg = `<rect x="4" y="4" width="16" height="16" rx="2" fill="${c}" stroke="#0f172a" stroke-width="2"/>`;
+            } else if (shape === 'diamond') {
+                svg = `<polygon points="12,2 22,12 12,22 2,12" fill="${c}" stroke="#0f172a" stroke-width="2"/>`;
+            } else if (shape === 'triangle') {
+                svg = `<polygon points="12,3 22,20 2,20" fill="${c}" stroke="#0f172a" stroke-width="2"/>`;
             }
+            return L.divIcon({
+                className: '',
+                html: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.6));">${svg}</svg>`,
+                iconSize: [size, size],
+                iconAnchor: shape === 'pin' ? [size / 2, size] : [size / 2, size / 2]
+            });
+        }
+
+        function getCoordsPopupHtml(title, lat, lng, desc = '') {
+            const coordStr = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+            const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+            return `
+                <div style="min-width:180px;font-size:12px;color:#0f172a;">
+                    <div style="font-weight:700;margin-bottom:2px;">${escapeHtml(title)}</div>
+                    ${desc ? `<div style="font-size:11px;color:#475569;margin-bottom:4px;max-height:80px;overflow:auto;">${escapeHtml(desc)}</div>` : ''}
+                    <div style="font-family:monospace;font-size:11px;background:#f1f5f9;padding:3px 6px;border-radius:4px;margin-bottom:6px;">${coordStr}</div>
+                    <div style="display:flex;gap:6px;">
+                        <button onclick="navigator.clipboard?.writeText('${coordStr}');showToast('Coordenadas copiadas')" style="flex:1;background:#2563eb;color:#fff;border:none;border-radius:4px;padding:4px 6px;font-size:11px;cursor:pointer;">Copiar</button>
+                        <a href="${mapsUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:#16a34a;color:#fff;text-decoration:none;border-radius:4px;padding:4px 6px;font-size:11px;">Maps</a>
+                    </div>
+                </div>`;
         }
 
         function ensureFeatureLayer(f) {
             if (f.layer) return f.layer;
-            if (f.geomType === 'Point') {
-                const px = Math.round(14 * (f.scale || 1));
-                const icon = L.divIcon({
-                    className: '',
-                    html: buildShapeSvg(f.shape, f.color, px),
-                    iconSize: [px, px],
-                    iconAnchor: [px / 2, f.shape === 'pin' ? px : px / 2]
-                });
-                f.layer = L.marker(f.coords[0], { icon, opacity: f.opacity ?? 1 });
-            } else if (f.geomType === 'LineString') {
-                f.layer = L.polyline(f.coords, {
-                    color: f.lineColor || f.color || '#3b82f6',
-                    weight: f.lineWidth || 3,
-                    opacity: f.opacity ?? 0.92
-                });
-            } else if (f.geomType === 'Polygon') {
-                f.layer = L.polygon(f.coords, {
-                    color: f.lineColor || f.color || '#3b82f6',
-                    weight: f.polyOutline === false ? 0 : (f.lineWidth || 2),
-                    fill: f.polyFill !== false,
-                    fillColor: f.color || '#3b82f6',
-                    fillOpacity: f.opacity ?? 0.25
-                });
-            }
-            if (f.layer) {
-                f.layer.bindPopup(() => {
-                    const ll = f.geomType === 'Point'
-                        ? L.latLng(f.coords[0][0], f.coords[0][1])
-                        : (f.layer.getBounds ? f.layer.getBounds().getCenter() : L.latLng(f.coords[0][0], f.coords[0][1]));
-                    return buildLocationPopupHtml(f.name, f.desc, ll.lat, ll.lng);
-                });
-                f.layer.on('click', () => selectAndRevealFeature(f.id, false));
+            if (f.geomType === 'Point' && f.coords.length) {
+                const [lat, lng] = f.coords[0];
+                f.layer = L.marker([lat, lng], { icon: buildPointIcon(f.shape, f.color, f.scale) });
+                f.layer.bindPopup(getCoordsPopupHtml(f.name, lat, lng, f.desc));
+            } else if (f.geomType === 'LineString' && f.coords.length) {
+                f.layer = L.polyline(f.coords, { color: f.color || '#22c55e', weight: f.lineWidth || 3, opacity: 0.95 });
+                const mid = f.coords[Math.floor(f.coords.length / 2)];
+                f.layer.bindPopup(getCoordsPopupHtml(f.name, mid[0], mid[1], f.desc));
+            } else if (f.geomType === 'Polygon' && f.coords.length) {
+                f.layer = L.polygon(f.coords, { color: f.color || '#3b82f6', weight: f.lineWidth || 2, fillColor: f.color || '#3b82f6', fillOpacity: 0.25 });
+                const mid = f.coords[0];
+                f.layer.bindPopup(getCoordsPopupHtml(f.name, mid[0], mid[1], f.desc));
             }
             return f.layer;
         }
 
-        function copyTextFallback(text) {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            try {
-                document.execCommand('copy');
-                showToast(`Copiado: ${text}`);
-            } catch (err) {
-                showToast('No se pudo copiar');
-            }
-            document.body.removeChild(ta);
-        }
-
-        function shareOrCopyLocation(lat, lng, title = 'Ubicación') {
-            const latStr = lat.toFixed(6);
-            const lngStr = lng.toFixed(6);
-            const url = `https://www.google.com/maps?q=${latStr},${lngStr}`;
-            if (navigator.share) {
-                navigator.share({
-                    title,
-                    text: `${title}: ${latStr}, ${lngStr}`,
-                    url
-                }).catch(() => {});
-            } else {
-                copyTextFallback(url);
-            }
-        }
-
-        function buildLocationPopupHtml(title, desc, lat, lng) {
-            const latStr = lat.toFixed(6);
-            const lngStr = lng.toFixed(6);
-            const coordsStr = `${latStr}, ${lngStr}`;
-            const mapsUrl = `https://www.google.com/maps?q=${latStr},${lngStr}`;
-            const safeTitle = escapeXml(title || 'Ubicación').replace(/'/g, '&#39;');
-            return `
-                <div style="min-width:190px;font-family:Inter,system-ui,sans-serif;">
-                    <div style="font-weight:600;font-size:12px;color:#0f172a;margin-bottom:2px;">${escapeXml(title || 'Ubicación')}</div>
-                    ${desc ? `<div style="font-size:11px;color:#475569;margin-bottom:4px;">${escapeXml(desc)}</div>` : ''}
-                    <div style="font-family:monospace;font-size:11px;color:#334155;background:#f1f5f9;padding:3px 6px;border-radius:4px;margin-bottom:6px;">${coordsStr}</div>
-                    <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                        <button type="button" onclick="copyTextFallback('${coordsStr}')" style="flex:1;background:#2563eb;color:#fff;border:none;border-radius:4px;padding:4px 6px;font-size:10px;font-weight:600;cursor:pointer;">Copiar</button>
-                        <button type="button" onclick="shareOrCopyLocation(${latStr},${lngStr},'${safeTitle}')" style="flex:1;background:#0f172a;color:#fff;border:none;border-radius:4px;padding:4px 6px;font-size:10px;font-weight:600;cursor:pointer;">Compartir</button>
-                        <a href="${mapsUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;background:#16a34a;color:#fff;text-decoration:none;border-radius:4px;padding:4px 6px;font-size:10px;font-weight:600;">Maps</a>
-                    </div>
-                </div>
-            `;
-        }
-
-        // Al dejar presionado (en celular) o dar clic derecho (en PC) sobre el mapa
-        map.on('contextmenu', (e) => {
-            if (activeMode) return;
-            const { lat, lng } = e.latlng;
-            L.popup()
-                .setLatLng(e.latlng)
-                .setContent(buildLocationPopupHtml('Punto seleccionado', '', lat, lng))
-                .openOn(map);
-        });
-
         // ============================================================
-        // 5. ÁRBOL DE LUGARES Y VISIBILIDAD
+        // 4. ÁRBOL DE LUGARES
         // ============================================================
-        function countVisibleFeatures() {
-            let visible = 0;
-            featureMap.forEach(({ feature }) => {
-                if (feature.checked) visible++;
+        function syncParentCheckStates(node) {
+            let total = 0, checked = 0;
+            (node.features || []).forEach(f => { total++; if (f.checked) checked++; });
+            (node.children || []).forEach(c => {
+                const st = syncParentCheckStates(c);
+                total += st.total;
+                checked += st.checked;
             });
-            const el = document.getElementById('status-count');
-            if (el) el.textContent = `${visible} visibles`;
+            node.checked = total > 0 && checked === total;
+            node._indeterminate = checked > 0 && checked < total;
+            return { total, checked };
         }
 
         function setNodeChecked(node, checked) {
@@ -875,107 +422,57 @@
             node._indeterminate = false;
             (node.features || []).forEach(f => {
                 f.checked = checked;
-                const layer = checked ? ensureFeatureLayer(f) : f.layer;
-                if (checked && layer && !map.hasLayer(layer)) layer.addTo(map);
-                if (!checked && layer && map.hasLayer(layer)) map.removeLayer(layer);
+                const layer = ensureFeatureLayer(f);
+                if (layer) {
+                    if (checked && !map.hasLayer(layer)) layer.addTo(map);
+                    else if (!checked && map.hasLayer(layer)) map.removeLayer(layer);
+                }
             });
             (node.children || []).forEach(c => setNodeChecked(c, checked));
         }
 
-        function syncParentCheckStates(node) {
-            let total = 0;
-            let on = 0;
-            (node.children || []).forEach(c => {
-                syncParentCheckStates(c);
-                total++;
-                if (c.checked) on++;
-            });
+        function collectFolderBounds(node, bounds) {
             (node.features || []).forEach(f => {
-                total++;
-                if (f.checked) on++;
+                (f.coords || []).forEach(ll => bounds.extend(ll));
             });
-            if (total > 0) node.checked = on === total;
-            node._indeterminate = on > 0 && on < total;
+            (node.children || []).forEach(c => collectFolderBounds(c, bounds));
         }
 
-        function findAncestorsOfFeature(node, featId, path = []) {
-            const cur = [...path, node];
-            if ((node.features || []).some(f => f.id === featId)) return cur;
-            for (const c of (node.children || [])) {
-                const found = findAncestorsOfFeature(c, featId, cur);
-                if (found) return found;
+        function zoomToFolder(node) {
+            const bounds = L.latLngBounds([]);
+            collectFolderBounds(node, bounds);
+            if (bounds.isValid()) {
+                gpsFollow = false;
+                if (typeof updateRecenterBtnStyle === 'function') updateRecenterBtnStyle();
+                map.fitBounds(bounds, { padding: [36, 36], maxZoom: 18 });
             }
-            return null;
         }
 
-        function selectAndRevealFeature(featId, openSidebarOnMobile = false) {
-            let anc = null;
-            for (const r of rootNodes) {
-                anc = findAncestorsOfFeature(r, featId, []);
-                if (anc) break;
+        function selectAndRevealFeature(featId, pan = true) {
+            const entry = featureMap.get(featId);
+            if (!entry) return;
+            selectedTarget = { type: 'feature', feature: entry.feature, parent: entry.parent };
+            renderPlacesTree();
+            if (pan) {
+                const layer = ensureFeatureLayer(entry.feature);
+                if (layer && layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 18 });
+                else if (layer && layer.getLatLng) map.setView(layer.getLatLng(), 17);
             }
-            if (!anc) return;
-            anc.forEach(a => { a.expanded = true; });
-            const parent = anc[anc.length - 1];
-            selectedTarget = { type: 'folder', node: parent };
-            renderPlacesTree();
-            const row = document.querySelector(`[data-folder-id="${parent.id}"]`);
-            if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            if (openSidebarOnMobile && window.innerWidth < 768) toggleMobileSidebar(true);
-        }
-
-        function deleteFeature(featId) {
-            const rec = featureMap.get(featId);
-            if (!rec) return;
-            if (rec.feature.layer && map.hasLayer(rec.feature.layer)) map.removeLayer(rec.feature.layer);
-            rec.parent.features = rec.parent.features.filter(f => f.id !== featId);
-            featureMap.delete(featId);
-            rootNodes.forEach(syncParentCheckStates);
-            renderPlacesTree();
-        }
-
-        function removeFolderSubtree(node) {
-            (node.features || []).forEach(f => {
-                if (f.layer && map.hasLayer(f.layer)) map.removeLayer(f.layer);
-                featureMap.delete(f.id);
-            });
-            (node.children || []).forEach(removeFolderSubtree);
-        }
-
-        function deleteFolderNode(targetNode) {
-            removeFolderSubtree(targetNode);
-            const idx = rootNodes.indexOf(targetNode);
-            if (idx !== -1) {
-                rootNodes.splice(idx, 1);
-            } else {
-                const detach = (parent) => {
-                    const ci = parent.children.indexOf(targetNode);
-                    if (ci !== -1) { parent.children.splice(ci, 1); return true; }
-                    return parent.children.some(detach);
-                };
-                rootNodes.some(detach);
-            }
-            rootNodes.forEach(syncParentCheckStates);
-            renderPlacesTree();
         }
 
         function renderTreeNode(node, container, depth = 0) {
+            const wrap = document.createElement('div');
             const row = document.createElement('div');
-            row.className = 'tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer min-w-max';
-            row.style.paddingLeft = `${6 + depth * 12}px`;
+            row.className = 'tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer whitespace-nowrap min-w-max';
+            row.style.paddingLeft = `${depth * 12 + 6}px`;
             row.dataset.folderId = node.id;
             if (selectedTarget && selectedTarget.type === 'folder' && selectedTarget.node === node) {
                 row.classList.add('selected');
             }
 
-            const expBtn = document.createElement('span');
-            expBtn.className = 'w-3.5 text-center text-[10px] text-slate-400 shrink-0';
-            expBtn.textContent = node.expanded ? '▾' : '▸';
-            expBtn.onclick = (e) => {
-                e.stopPropagation();
-                node.expanded = !node.expanded;
-                renderPlacesTree();
-            };
+            const arrow = document.createElement('span');
+            arrow.className = 'text-[10px] text-slate-400 w-3 text-center shrink-0';
+            arrow.textContent = node.expanded ? '▾' : '▸';
 
             const cb = document.createElement('input');
             cb.type = 'checkbox';
@@ -985,17 +482,22 @@
             cb.onclick = (e) => e.stopPropagation();
             cb.onchange = (e) => {
                 e.stopPropagation();
-                // Si está marcada o indeterminada (alguna subcarpeta encendida), apagar todo
-                const nextState = !(node.checked || node._indeterminate);
-                setNodeChecked(node, nextState);
+                const shouldTurnOff = node.checked || node._indeterminate;
+                setNodeChecked(node, !shouldTurnOff);
                 rootNodes.forEach(syncParentCheckStates);
                 renderPlacesTree();
             };
 
+            const icon = document.createElement('span');
+            icon.textContent = '📁';
+            icon.className = 'text-xs shrink-0';
+
             const label = document.createElement('span');
-            label.className = 'whitespace-nowrap text-slate-200 font-medium pr-2';
-            label.textContent = `📁 ${node.name}`;
-            label.title = node.name;
+            label.textContent = node.name || 'Carpeta';
+            label.title = node.name || 'Carpeta';
+            label.className = 'text-slate-200 font-medium';
+
+            row.append(arrow, cb, icon, label);
             row.onclick = () => {
                 selectedTarget = { type: 'folder', node };
                 node.expanded = !node.expanded;
@@ -1005,25 +507,17 @@
                 e.stopPropagation();
                 zoomToFolder(node);
             };
+            wrap.appendChild(row);
 
-            row.append(expBtn, cb, label);
-            container.appendChild(row);
-
-            if (!node.expanded) return;
-
-            const entries = [
-                ...(node.children || []).map(c => ({ kind: 'folder', order: c.order || 0, data: c })),
-                ...(node.features || []).map(f => ({ kind: 'feature', order: f.order || 0, data: f }))
-            ].sort((a, b) => a.order - b.order);
-
-            entries.forEach(ent => {
-                if (ent.kind === 'folder') {
-                    renderTreeNode(ent.data, container, depth + 1);
-                } else {
-                    const f = ent.data;
+            if (node.expanded) {
+                (node.children || []).forEach(c => renderTreeNode(c, wrap, depth + 1));
+                (node.features || []).forEach(f => {
                     const frow = document.createElement('div');
-                    frow.className = 'tree-row flex items-center gap-1.5 px-1.5 py-1 rounded cursor-pointer group min-w-max';
-                    frow.style.paddingLeft = `${20 + depth * 12}px`;
+                    frow.className = 'tree-row flex items-center gap-1.5 px-1.5 py-0.5 rounded cursor-pointer whitespace-nowrap min-w-max';
+                    frow.style.paddingLeft = `${(depth + 1) * 12 + 18}px`;
+                    if (selectedTarget && selectedTarget.type === 'feature' && selectedTarget.feature === f) {
+                        frow.classList.add('selected');
+                    }
 
                     const fcb = document.createElement('input');
                     fcb.type = 'checkbox';
@@ -1033,124 +527,160 @@
                     fcb.onchange = (e) => {
                         e.stopPropagation();
                         f.checked = fcb.checked;
-                        const layer = f.checked ? ensureFeatureLayer(f) : f.layer;
-                        if (f.checked && layer && !map.hasLayer(layer)) layer.addTo(map);
-                        if (!f.checked && layer && map.hasLayer(layer)) map.removeLayer(layer);
+                        const layer = ensureFeatureLayer(f);
+                        if (layer) {
+                            if (f.checked && !map.hasLayer(layer)) layer.addTo(map);
+                            else if (!f.checked && map.hasLayer(layer)) map.removeLayer(layer);
+                        }
                         rootNodes.forEach(syncParentCheckStates);
                         renderPlacesTree();
                     };
 
                     const ficon = document.createElement('span');
-                    ficon.className = 'inline-flex items-center justify-center w-4 h-4 shrink-0';
-                    if (f.geomType === 'Point') {
-                        ficon.innerHTML = buildShapeSvg(f.shape, f.color || '#3b82f6', 13);
-                    } else if (f.geomType === 'LineString') {
-                        const lc = f.lineColor || f.color || '#3b82f6';
-                        ficon.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16"><polyline points="2,13 6,6 10,10 14,3" fill="none" stroke="${lc}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-                    } else {
-                        const pc = f.color || '#3b82f6';
-                        const oc = f.lineColor || pc;
-                        ficon.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16"><polygon points="3,4 12,2 14,12 5,14" fill="${pc}" fill-opacity="0.4" stroke="${oc}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
-                    }
+                    ficon.className = 'w-3 h-3 rounded-full shrink-0 border border-slate-900';
+                    ficon.style.background = f.color || '#3b82f6';
 
                     const flabel = document.createElement('span');
-                    flabel.className = 'whitespace-nowrap text-slate-300 pr-2';
-                    flabel.textContent = f.name;
-                    flabel.title = f.name;
-                    frow.onclick = () => {
-                        gpsFollow = false;
-                        const layer = ensureFeatureLayer(f);
-                        if (!f.checked) {
-                            f.checked = true;
-                            if (layer && !map.hasLayer(layer)) layer.addTo(map);
-                            rootNodes.forEach(syncParentCheckStates);
-                            renderPlacesTree();
-                        }
-                        if (layer && layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 18 });
-                        else if (layer && layer.getLatLng) map.setView(layer.getLatLng(), 17);
-                        if (window.innerWidth < 768) toggleMobileSidebar(false);
-                    };
+                    flabel.textContent = f.name || 'Sin nombre';
+                    flabel.title = f.name || 'Sin nombre';
+                    flabel.className = 'text-slate-300';
 
-                    const del = document.createElement('button');
-                    del.className = 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 px-1 text-xs';
-                    del.textContent = '×';
-                    del.onclick = (e) => { e.stopPropagation(); deleteFeature(f.id); };
-
-                    frow.append(fcb, ficon, flabel, del);
-                    container.appendChild(frow);
-                }
-            });
+                    frow.append(fcb, ficon, flabel);
+                    frow.onclick = () => selectAndRevealFeature(f.id, true);
+                    wrap.appendChild(frow);
+                });
+            }
+            container.appendChild(wrap);
         }
 
         function renderPlacesTree() {
-            const box = document.getElementById('places-tree');
-            if (!box) return;
-            box.innerHTML = '';
+            const container = document.getElementById('places-tree');
+            if (!container) return;
+            rootNodes.forEach(syncParentCheckStates);
+            container.innerHTML = '';
             if (!rootNodes.length) {
-                box.innerHTML = '<div class="text-slate-500 text-center py-4 text-[11px]">Sin archivos cargados</div>';
+                container.innerHTML = '<div class="text-slate-500 text-[11px] px-2 py-3">Sin archivos cargados.</div>';
             } else {
-                rootNodes.forEach(n => renderTreeNode(n, box, 0));
+                rootNodes.forEach(n => renderTreeNode(n, container, 0));
             }
             countVisibleFeatures();
         }
 
-        function collectFolderCoords(node, out = []) {
-            (node.features || []).forEach(f => {
-                if (Array.isArray(f.coords)) {
-                    f.coords.forEach(c => {
-                        if (Array.isArray(c) && c.length >= 2) out.push(c);
-                    });
-                }
-            });
-            (node.children || []).forEach(c => collectFolderCoords(c, out));
-            return out;
-        }
-
-        function zoomToFolder(node) {
-            const coords = collectFolderCoords(node);
-            if (!coords.length) {
-                showToast('Esta carpeta no tiene elementos con ubicación');
-                return;
-            }
-            gpsFollow = false;
-            if (typeof updateRecenterBtnStyle === 'function') updateRecenterBtnStyle();
-            if (coords.length === 1) {
-                map.setView(coords[0], 17, { animate: true });
-            } else {
-                const bounds = L.latLngBounds(coords);
-                if (bounds.isValid()) {
-                    map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18, animate: true });
-                }
-            }
-            if (window.innerWidth < 768) toggleMobileSidebar(false);
-            showToast(`Ubicación: ${node.name}`);
-        }
-
         document.getElementById('btn-toggle-all-on').addEventListener('click', () => {
             rootNodes.forEach(n => setNodeChecked(n, true));
-            rootNodes.forEach(syncParentCheckStates);
             renderPlacesTree();
-            showToast('Todas las capas encendidas');
         });
-
         document.getElementById('btn-toggle-all-off').addEventListener('click', () => {
             rootNodes.forEach(n => setNodeChecked(n, false));
-            rootNodes.forEach(syncParentCheckStates);
             renderPlacesTree();
-            showToast('Todas las capas apagadas');
         });
+
+        // ============================================================
+        // 5. PARSEADOR KML RÁPIDO Y CARGA DE ARCHIVOS
+        // ============================================================
+        function kmlColorToHex(kmlColor) {
+            if (!kmlColor || kmlColor.length !== 8) return '#3b82f6';
+            const bb = kmlColor.slice(2, 4);
+            const gg = kmlColor.slice(4, 6);
+            const rr = kmlColor.slice(6, 8);
+            return `#${rr}${gg}${bb}`;
+        }
+
+        function parseCoordsText(text) {
+            if (!text) return [];
+            return text.trim().split(/\s+/).map(tok => {
+                const p = tok.split(',');
+                if (p.length < 2) return null;
+                const lng = parseFloat(p[0]);
+                const lat = parseFloat(p[1]);
+                return (isNaN(lat) || isNaN(lng)) ? null : [lat, lng];
+            }).filter(Boolean);
+        }
+
+        async function parseKmlFast(kmlText, fileName) {
+            const doc = new DOMParser().parseFromString(kmlText, 'text/xml');
+            const styles = {};
+            doc.querySelectorAll('Style[id]').forEach(st => {
+                const id = st.getAttribute('id');
+                const lc = st.querySelector('LineStyle > color')?.textContent?.trim();
+                const lw = parseFloat(st.querySelector('LineStyle > width')?.textContent?.trim() || '2');
+                const ic = st.querySelector('IconStyle > color')?.textContent?.trim();
+                const href = st.querySelector('IconStyle > Icon > href')?.textContent?.trim() || '';
+                let shape = 'circle';
+                if (/triangle/i.test(href)) shape = 'triangle';
+                else if (/square/i.test(href)) shape = 'square';
+                else if (/diamond/i.test(href)) shape = 'diamond';
+                else if (/pin|paddle/i.test(href)) shape = 'pin';
+                styles[id] = {
+                    color: ic ? kmlColorToHex(ic) : (lc ? kmlColorToHex(lc) : '#3b82f6'),
+                    lineWidth: isNaN(lw) ? 2 : lw,
+                    shape
+                };
+            });
+
+            let count = 0;
+            function walkFolder(el, nameOverride = null) {
+                const folder = {
+                    id: nextId('folder'),
+                    name: nameOverride || el.querySelector(':scope > name')?.textContent?.trim() || 'Carpeta',
+                    expanded: false,
+                    checked: false,
+                    children: [],
+                    features: [],
+                    _seq: 0
+                };
+                for (const child of el.children) {
+                    const tag = child.tagName;
+                    if (tag === 'Folder' || tag === 'Document') {
+                        folder.children.push(walkFolder(child));
+                    } else if (tag === 'Placemark') {
+                        const sUrl = child.querySelector(':scope > styleUrl')?.textContent?.trim()?.replace(/^.*#/, '') || '';
+                        const st = styles[sUrl] || { color: '#3b82f6', lineWidth: 2, shape: 'circle' };
+                        let geomType = null, coords = [];
+                        const pt = child.querySelector('Point > coordinates');
+                        const ls = child.querySelector('LineString > coordinates');
+                        const pg = child.querySelector('Polygon outerBoundaryIs LinearRing > coordinates');
+                        if (pt) { geomType = 'Point'; coords = parseCoordsText(pt.textContent); }
+                        else if (ls) { geomType = 'LineString'; coords = parseCoordsText(ls.textContent); }
+                        else if (pg) { geomType = 'Polygon'; coords = parseCoordsText(pg.textContent); }
+                        if (!geomType || !coords.length) continue;
+                        const feat = {
+                            id: nextId('feat'),
+                            name: child.querySelector(':scope > name')?.textContent?.trim() || 'Sin nombre',
+                            desc: child.querySelector(':scope > description')?.textContent?.trim() || '',
+                            geomType,
+                            coords,
+                            color: st.color,
+                            lineWidth: st.lineWidth,
+                            shape: st.shape,
+                            scale: 1,
+                            checked: false,
+                            layer: null,
+                            order: folder._seq++
+                        };
+                        folder.features.push(feat);
+                        featureMap.set(feat.id, { feature: feat, parent: folder });
+                        count++;
+                    }
+                }
+                return folder;
+            }
+
+            const rootEl = doc.querySelector('Document') || doc.documentElement;
+            const root = walkFolder(rootEl, fileName);
+            root.expanded = true;
+            return { root, count };
+        }
 
         document.getElementById('file-input').addEventListener('change', async (e) => {
             const files = Array.from(e.target.files || []);
             for (const file of files) {
                 try {
-                    showToast(`Cargando ${file.name}...`, 4000);
                     let kmlText = '';
                     if (file.name.toLowerCase().endsWith('.kmz')) {
-                        const buf = await file.arrayBuffer();
-                        const zip = await JSZip.loadAsync(buf);
+                        const zip = await JSZip.loadAsync(await file.arrayBuffer());
                         const kmlEntry = Object.keys(zip.files).find(k => k.toLowerCase().endsWith('.kml'));
-                        if (!kmlEntry) throw new Error('El KMZ no contiene archivo .kml');
+                        if (!kmlEntry) throw new Error('El KMZ no contiene .kml');
                         kmlText = await zip.files[kmlEntry].async('text');
                     } else {
                         kmlText = await file.text();
@@ -1160,14 +690,15 @@
                     renderPlacesTree();
                     showToast(`${file.name} cargado (${count} objetos)`);
                 } catch (err) {
-                    showToast(`Error: ${err.message}`, 3500);
+                    console.error(err);
+                    showToast(`Error al leer ${file.name}: ${err.message}`, 3500);
                 }
             }
             e.target.value = '';
         });
 
         // ============================================================
-        // 6. HERRAMIENTAS: + MARCA, + RUTA, REGLA Y EXPORTAR KML
+        // 6. HERRAMIENTAS: + MARCA, + RUTA Y REGLA
         // ============================================================
         let activeMode = null;
         let tempPoints = [];
@@ -1334,29 +865,6 @@
                     refreshMeasureOverlay();
                 }
             }
-        });
-
-        document.getElementById('btn-export-kml').addEventListener('click', () => {
-            const visible = [];
-            featureMap.forEach(({ feature }) => { if (feature.checked) visible.push(feature); });
-            if (!visible.length) { showToast('No hay elementos visibles para exportar'); return; }
-            let placemarks = '';
-            visible.forEach(f => {
-                const coordStr = f.coords.map(c => `${c[1]},${c[0]},0`).join(' ');
-                const geom = f.geomType === 'Point'
-                    ? `<Point><coordinates>${coordStr}</coordinates></Point>`
-                    : f.geomType === 'LineString'
-                        ? `<LineString><coordinates>${coordStr}</coordinates></LineString>`
-                        : `<Polygon><outerBoundaryIs><LinearRing><coordinates>${coordStr}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
-                placemarks += `<Placemark><name>${escapeXml(f.name)}</name>${geom}</Placemark>\n`;
-            });
-            const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Exportado</name>${placemarks}</Document></kml>`;
-            const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'exportado.kml';
-            a.click();
-            showToast(`Exportados ${visible.length} elementos`);
         });
 
         // ============================================================
