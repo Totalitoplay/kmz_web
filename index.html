@@ -385,15 +385,20 @@
 
         function ensureFeatureLayer(f) {
             if (f.layer) return f.layer;
-            if (f.geomType === 'Point' && f.coords.length) {
+            if ((!f.coords || !f.coords.length) && f.rawCoords) {
+                f.coords = parseCoordsText(f.rawCoords);
+                f.rawCoords = null;
+            }
+            if (!f.coords || !f.coords.length) return null;
+            if (f.geomType === 'Point') {
                 const [lat, lng] = f.coords[0];
                 f.layer = L.marker([lat, lng], { icon: buildPointIcon(f.shape, f.color, f.scale) });
                 f.layer.bindPopup(getCoordsPopupHtml(f.name, lat, lng, f.desc));
-            } else if (f.geomType === 'LineString' && f.coords.length) {
+            } else if (f.geomType === 'LineString') {
                 f.layer = L.polyline(f.coords, { color: f.color || '#22c55e', weight: f.lineWidth || 3, opacity: 0.95 });
                 const mid = f.coords[Math.floor(f.coords.length / 2)];
                 f.layer.bindPopup(getCoordsPopupHtml(f.name, mid[0], mid[1], f.desc));
-            } else if (f.geomType === 'Polygon' && f.coords.length) {
+            } else if (f.geomType === 'Polygon') {
                 f.layer = L.polygon(f.coords, { color: f.color || '#3b82f6', weight: f.lineWidth || 2, fillColor: f.color || '#3b82f6', fillOpacity: 0.25 });
                 const mid = f.coords[0];
                 f.layer.bindPopup(getCoordsPopupHtml(f.name, mid[0], mid[1], f.desc));
@@ -433,6 +438,10 @@
 
         function collectFolderBounds(node, bounds) {
             (node.features || []).forEach(f => {
+                if ((!f.coords || !f.coords.length) && f.rawCoords) {
+                    f.coords = parseCoordsText(f.rawCoords);
+                    f.rawCoords = null;
+                }
                 (f.coords || []).forEach(ll => bounds.extend(ll));
             });
             (node.children || []).forEach(c => collectFolderBounds(c, bounds));
@@ -599,7 +608,7 @@
 
         async function parseKmlFast(kmlText, fileName) {
             const doc = new DOMParser().parseFromString(kmlText, 'text/xml');
-            const styles = {};
+            const styles = Object.create(null);
             doc.querySelectorAll('Style[id]').forEach(st => {
                 const id = st.getAttribute('id');
                 const lc = st.querySelector('LineStyle > color')?.textContent?.trim();
@@ -622,34 +631,54 @@
             function walkFolder(el, nameOverride = null) {
                 const folder = {
                     id: nextId('folder'),
-                    name: nameOverride || el.querySelector(':scope > name')?.textContent?.trim() || 'Carpeta',
+                    name: nameOverride || 'Carpeta',
                     expanded: false,
                     checked: false,
                     children: [],
                     features: [],
                     _seq: 0
                 };
-                for (const child of el.children) {
+                const children = el.children;
+                for (let i = 0; i < children.length; i++) {
+                    const child = children[i];
                     const tag = child.tagName;
-                    if (tag === 'Folder' || tag === 'Document') {
+                    if (tag === 'name' && !nameOverride) {
+                        folder.name = child.textContent.trim() || 'Carpeta';
+                    } else if (tag === 'Folder' || tag === 'Document') {
                         folder.children.push(walkFolder(child));
                     } else if (tag === 'Placemark') {
-                        const sUrl = child.querySelector(':scope > styleUrl')?.textContent?.trim()?.replace(/^.*#/, '') || '';
+                        let name = 'Sin nombre', desc = '', sUrl = '';
+                        let geomType = null, rawCoords = '';
+                        const pKids = child.children;
+                        for (let j = 0; j < pKids.length; j++) {
+                            const pk = pKids[j];
+                            const pTag = pk.tagName;
+                            if (pTag === 'name') name = pk.textContent.trim() || 'Sin nombre';
+                            else if (pTag === 'description') desc = pk.textContent.trim() || '';
+                            else if (pTag === 'styleUrl') {
+                                const v = pk.textContent.trim();
+                                const h = v.indexOf('#');
+                                sUrl = h >= 0 ? v.slice(h + 1) : v;
+                            } else if (pTag === 'Point') {
+                                const cEl = pk.getElementsByTagName('coordinates')[0];
+                                if (cEl) { geomType = 'Point'; rawCoords = cEl.textContent; }
+                            } else if (pTag === 'LineString') {
+                                const cEl = pk.getElementsByTagName('coordinates')[0];
+                                if (cEl) { geomType = 'LineString'; rawCoords = cEl.textContent; }
+                            } else if (pTag === 'Polygon') {
+                                const cEl = pk.getElementsByTagName('coordinates')[0];
+                                if (cEl) { geomType = 'Polygon'; rawCoords = cEl.textContent; }
+                            }
+                        }
+                        if (!geomType || !rawCoords) continue;
                         const st = styles[sUrl] || { color: '#3b82f6', lineWidth: 2, shape: 'circle' };
-                        let geomType = null, coords = [];
-                        const pt = child.querySelector('Point > coordinates');
-                        const ls = child.querySelector('LineString > coordinates');
-                        const pg = child.querySelector('Polygon outerBoundaryIs LinearRing > coordinates');
-                        if (pt) { geomType = 'Point'; coords = parseCoordsText(pt.textContent); }
-                        else if (ls) { geomType = 'LineString'; coords = parseCoordsText(ls.textContent); }
-                        else if (pg) { geomType = 'Polygon'; coords = parseCoordsText(pg.textContent); }
-                        if (!geomType || !coords.length) continue;
                         const feat = {
                             id: nextId('feat'),
-                            name: child.querySelector(':scope > name')?.textContent?.trim() || 'Sin nombre',
-                            desc: child.querySelector(':scope > description')?.textContent?.trim() || '',
+                            name,
+                            desc,
                             geomType,
-                            coords,
+                            coords: null,
+                            rawCoords,
                             color: st.color,
                             lineWidth: st.lineWidth,
                             shape: st.shape,
