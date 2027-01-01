@@ -9,7 +9,7 @@
     <!-- Leaflet CSS & JS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <!-- JSZip para descomprimir y exportar archivos .KMZ reales -->
+    <!-- JSZip para descomprimir archivos .KMZ -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <!-- Font Inter -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -135,12 +135,6 @@
                 <option value="streets">Calles</option>
                 <option value="dark">Oscuro</option>
             </select>
-
-            <!-- Exportar KML visible -->
-            <button id="btn-export-kml" class="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium px-2.5 py-1.5 rounded-md transition shrink-0">
-                <span class="hidden sm:inline">Exportar KML</span>
-                <span class="sm:hidden">KML</span>
-            </button>
         </div>
     </header>
 
@@ -389,12 +383,6 @@
             return fallback;
         }
 
-        function hexToKmlColor(hex, alpha = 'ff') {
-            const h = (hex || '#3b82f6').replace('#', '');
-            if (h.length !== 6) return `${alpha}f6823b`;
-            return `${alpha}${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}`;
-        }
-
         // ============================================================
         // 3. PARSEADOR RÁPIDO DE KML/KMZ (SIN DOMParser)
         // ============================================================
@@ -537,89 +525,6 @@
             const fromUrl = styles.has(id) ? styles.get(id) : {};
             const fromInline = inlineBlock ? extractStyleObj(inlineBlock) : {};
             return { ...base, ...fromUrl, ...fromInline };
-        }
-
-        function extractTagValue(block, tag) {
-            const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
-            const m = block.match(re);
-            return m ? m[1].trim() : '';
-        }
-
-        function extractStyleObj(block) {
-            const s = {
-                iconColor: '#3b82f6',
-                lineColor: '#3b82f6',
-                polyColor: '#3b82f6',
-                lineWidth: 2.5,
-                shape: 'circle',
-                scale: 1
-            };
-            const iconStyle = extractTagValue(block, 'IconStyle');
-            if (iconStyle) {
-                const c = extractTagValue(iconStyle, 'color');
-                if (c) s.iconColor = kmlColorToHex(c);
-                const sc = extractTagValue(iconStyle, 'scale');
-                if (sc && !Number.isNaN(parseFloat(sc))) s.scale = parseFloat(sc);
-                const href = extractTagValue(iconStyle, 'href');
-                if (href) s.shape = detectShapeFromHref(href);
-            }
-            const lineStyle = extractTagValue(block, 'LineStyle');
-            if (lineStyle) {
-                const c = extractTagValue(lineStyle, 'color');
-                if (c) s.lineColor = kmlColorToHex(c);
-                const w = extractTagValue(lineStyle, 'width');
-                if (w && !Number.isNaN(parseFloat(w))) s.lineWidth = Math.max(1, Math.min(8, parseFloat(w)));
-            }
-            const polyStyle = extractTagValue(block, 'PolyStyle');
-            if (polyStyle) {
-                const c = extractTagValue(polyStyle, 'color');
-                if (c) s.polyColor = kmlColorToHex(c);
-            }
-            return s;
-        }
-
-        function parseKmlStylesFast(kmlText) {
-            const styles = new Map();
-            const styleMaps = new Map();
-
-            const styleRe = /<Style\b[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/Style>/gi;
-            let m;
-            while ((m = styleRe.exec(kmlText)) !== null) {
-                styles.set(m[1], extractStyleObj(m[2]));
-            }
-
-            const smRe = /<StyleMap\b[^>]*\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/StyleMap>/gi;
-            while ((m = smRe.exec(kmlText)) !== null) {
-                const pairs = m[2].match(/<Pair>[\s\S]*?<\/Pair>/gi) || [];
-                for (const p of pairs) {
-                    const key = extractTagValue(p, 'key');
-                    const url = extractTagValue(p, 'styleUrl').replace(/^#/, '');
-                    if (key === 'normal' && url) {
-                        styleMaps.set(m[1], url);
-                        break;
-                    }
-                }
-            }
-
-            return { styles, styleMaps };
-        }
-
-        function resolveStyle(styleUrl, inlineBlock, styles, styleMaps) {
-            if (inlineBlock) {
-                const st = extractStyleObj(inlineBlock);
-                if (st) return st;
-            }
-            let id = (styleUrl || '').replace(/^#/, '');
-            if (styleMaps.has(id)) id = styleMaps.get(id);
-            if (styles.has(id)) return styles.get(id);
-            return {
-                iconColor: '#3b82f6',
-                lineColor: '#3b82f6',
-                polyColor: '#3b82f6',
-                lineWidth: 2.5,
-                shape: 'circle',
-                scale: 1
-            };
         }
 
         async function parseKmlFast(kmlText, fileName) {
@@ -1167,7 +1072,7 @@
         });
 
         // ============================================================
-        // 6. HERRAMIENTAS: + MARCA, + RUTA, REGLA Y EXPORTAR KML
+        // 6. HERRAMIENTAS: + MARCA, + RUTA Y REGLA
         // ============================================================
         let activeMode = null;
         let tempPoints = [];
@@ -1336,29 +1241,6 @@
             }
         });
 
-        document.getElementById('btn-export-kml').addEventListener('click', () => {
-            const visible = [];
-            featureMap.forEach(({ feature }) => { if (feature.checked) visible.push(feature); });
-            if (!visible.length) { showToast('No hay elementos visibles para exportar'); return; }
-            let placemarks = '';
-            visible.forEach(f => {
-                const coordStr = f.coords.map(c => `${c[1]},${c[0]},0`).join(' ');
-                const geom = f.geomType === 'Point'
-                    ? `<Point><coordinates>${coordStr}</coordinates></Point>`
-                    : f.geomType === 'LineString'
-                        ? `<LineString><coordinates>${coordStr}</coordinates></LineString>`
-                        : `<Polygon><outerBoundaryIs><LinearRing><coordinates>${coordStr}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
-                placemarks += `<Placemark><name>${escapeXml(f.name)}</name>${geom}</Placemark>\n`;
-            });
-            const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Exportado</name>${placemarks}</Document></kml>`;
-            const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'exportado.kml';
-            a.click();
-            showToast(`Exportados ${visible.length} elementos`);
-        });
-
         // ============================================================
         // 7. UBICACIÓN EN TIEMPO REAL (GPS) TIPO GOOGLE MAPS
         // ============================================================
@@ -1416,10 +1298,8 @@
         function handleDeviceOrientation(e) {
             let heading = null;
             if (typeof e.webkitCompassHeading === 'number') {
-                // iOS Safari / Brave
                 heading = e.webkitCompassHeading;
             } else if (e.absolute && typeof e.alpha === 'number') {
-                // Android Chrome absoluto
                 heading = 360 - e.alpha;
             } else if (typeof e.alpha === 'number') {
                 heading = 360 - e.alpha;
@@ -1454,7 +1334,6 @@
             gpsOrientationActive = false;
         }
 
-        // Si el usuario mueve el mapa manualmente, pausar el auto-centrado
         map.on('dragstart', () => {
             if (gpsWatchId !== null) {
                 gpsFollow = false;
@@ -1497,7 +1376,6 @@
                     const ll = [lat, lng];
                     lastGpsLatLng = ll;
 
-                    // Si no hay brújula o el usuario va en movimiento rápido, usar heading del GPS
                     if (typeof pos.coords.heading === 'number' && !isNaN(pos.coords.heading) && !gpsOrientationActive) {
                         updateGpsHeading(pos.coords.heading);
                     }
@@ -1542,7 +1420,6 @@
             startGpsTracking();
         });
 
-        // Botón flotante estilo Google Maps: activa GPS o redirige a la ubicación actual
         btnGpsRecenter?.addEventListener('click', () => {
             if (gpsWatchId === null) {
                 startGpsTracking();
@@ -1557,7 +1434,7 @@
         });
 
         // ============================================================
-        // 9. BUSCADORES SEPARADOS (COORDENADAS Y KMZ)
+        // 8. BUSCADORES SEPARADOS (COORDENADAS Y KMZ)
         // ============================================================
         function goToCoordinates() {
             const q = document.getElementById('coord-input').value.trim();
@@ -1676,7 +1553,7 @@
         });
 
         // ============================================================
-        // 11. CONTROL DEL PANEL LATERAL EN MÓVIL
+        // 9. CONTROL DEL PANEL LATERAL EN MÓVIL
         // ============================================================
         const sidebarEl = document.getElementById('sidebar');
         const mobileBackdrop = document.getElementById('mobile-backdrop');
@@ -1700,11 +1577,9 @@
         document.getElementById('btn-mobile-close')?.addEventListener('click', () => toggleMobileSidebar(false));
         mobileBackdrop?.addEventListener('click', () => toggleMobileSidebar(false));
 
+        // ============================================================
         // 10. CARGA AUTOMÁTICA DESDE GITHUB / CLOUDFLARE
         // ============================================================
-        // Reemplaza esta URL por la ruta relativa (ej. './datos.kmz') o
-        // el enlace raw de tu repositorio en GitHub:
-        // ej. 'https://raw.githubusercontent.com/USUARIO/REPO/main/CD_JUAREZ.kmz'
         const GITHUB_KMZ_URL = './CD%20JUAREZ%2027-12-2026.kmz';
         const GITHUB_KMZ_NAME = 'CD JUAREZ 27-12-2026.kmz';
 
